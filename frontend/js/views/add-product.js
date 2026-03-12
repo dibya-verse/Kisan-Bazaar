@@ -6,7 +6,7 @@ export function renderAddProduct(container, ctx) {
   const productId = (ctx && ctx.params && typeof ctx.params.get === 'function' && ctx.params.get('id')) || null;
   container.innerHTML = `
     <div class="bg-[#f3f7f4] min-h-screen flex">
-      <aside class="hidden md:flex w-60 flex-shrink-0 bg-[#0f2313] min-h-screen flex-col p-4">
+      <aside class="hidden md:flex w-60 flex-shrink-0 bg-[var(--nav-bg)] min-h-screen flex-col p-4 border-r border-[var(--nav-border)]">
         <span class="p-4 font-display text-xl text-[var(--gold)] border-b border-white/10">Kisan<span class="text-white">Bazaar</span></span>
         <nav class="p-4 flex-1 flex flex-col gap-1">
           <button type="button" data-nav="#/farmer" class="text-left py-2 px-4 text-white/70 hover:text-white rounded-lg border-none cursor-pointer">Dashboard</button>
@@ -34,6 +34,11 @@ export function renderAddProduct(container, ctx) {
             <div>
               <label class="label">Category *</label>
               <select id="categoryId" class="input" required></select>
+            </div>
+            <div>
+              <label class="label">Image URL</label>
+              <input type="url" id="imageUrl" class="input" placeholder="https://example.com/image.jpg"/>
+              <p class="text-xs text-[var(--text-muted)] mt-1">Optional. Link to a product image.</p>
             </div>
             <div class="grid grid-cols-2 gap-4">
               <div>
@@ -99,6 +104,7 @@ export function renderAddProduct(container, ctx) {
         container.querySelector('#unit').value = product.unit;
         container.querySelector('#stock').value = product.stock;
         container.querySelector('#location').value = product.location || '';
+        container.querySelector('#imageUrl').value = product.imageUrl || '';
         container.querySelector('h1').textContent = 'Edit Product';
       }
     }
@@ -115,6 +121,7 @@ export function renderAddProduct(container, ctx) {
       unit: container.querySelector('#unit').value.trim(),
       stock: parseInt(container.querySelector('#stock').value, 10),
       location: container.querySelector('#location').value.trim() || undefined,
+      imageUrl: container.querySelector('#imageUrl').value.trim() || undefined,
     };
     try {
       if (productId) {

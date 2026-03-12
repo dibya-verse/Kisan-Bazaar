@@ -24,7 +24,7 @@ export function renderLogin(container, ctx) {
   container.innerHTML = `
     <div class="min-h-screen flex bg-[var(--cream)]">
       <div class="hero-bg-side flex-1 min-h-screen hidden md:flex flex-col justify-center px-12 lg:px-16">
-        <span class="font-display text-2xl text-[var(--gold)] mb-12">Kisan<span class="text-white">Bazaar</span></span>
+        <span class="font-display text-2xl text-[var(--gold)] mb-12">Kisan<span class="text-[var(--text-on-dark)]">Bazaar</span></span>
         <h2 class="font-display text-3xl text-white leading-tight mb-4">Grow More,<br>Earn <em class="not-italic text-[var(--gold)]">More.</em></h2>
         <p class="text-white/90 max-w-sm mb-10">Join thousands of farmers and consumers building a fairer, fresher food ecosystem.</p>
       </div>

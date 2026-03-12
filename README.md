@@ -21,7 +21,7 @@ npm run db:seed
 npm run dev
 ```
 
-API runs at http://localhost:3000. Health: http://localhost:3000/health
+API runs at http://localhost:3000. Health: http://localhost:3000/health. **API docs (Swagger):** http://localhost:3000/api-docs
 
 If you see **Port 3000 in use**, the backend will try 3001, 3002, etc. To free 3000: `lsof -ti:3000 | xargs kill -9` (macOS/Linux).
 

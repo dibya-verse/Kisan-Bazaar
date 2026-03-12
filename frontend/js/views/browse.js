@@ -45,13 +45,17 @@ async function loadProducts(container) {
       card.className = 'card overflow-hidden cursor-pointer hover:shadow-lg transition-all';
       const farmerName = p.farmer ? `${p.farmer.firstName} ${p.farmer.lastName}` : '';
       const loc = p.location || (p.farmer && p.farmer.location) || '';
+      const categoryName = p.category ? p.category.name : '';
       card.innerHTML = `
-        <div class="h-36 bg-gradient-to-br from-green-50 to-green-100 flex items-center justify-center text-5xl">${p.imageUrl ? `<img src="${p.imageUrl}" alt="" class="w-full h-full object-cover"/>` : '🌾'}</div>
+        <div class="relative h-40 bg-gradient-to-br from-green-50 to-green-100 flex items-center justify-center text-5xl overflow-hidden">
+          ${p.imageUrl ? `<img src="${p.imageUrl}" alt="${(p.name || '').replace(/"/g, '&quot;')}" class="w-full h-full object-cover" onerror="this.onerror=null;window.__imgFallback&&window.__imgFallback(this)"/>` : '<span>🌾</span>'}
+          ${categoryName ? `<span class="absolute top-2 left-2 px-2 py-0.5 rounded-md text-xs font-semibold bg-white/90 text-[var(--green-dark)] shadow-sm">${categoryName}</span>` : ''}
+          <button type="button" class="wishlist-btn absolute top-2 right-2 w-8 h-8 rounded-full bg-white/90 flex items-center justify-center text-lg cursor-pointer border-none shadow-sm hover:bg-white" title="Add to wishlist" aria-label="Wishlist">🤍</button>
+        </div>
         <div class="p-4">
           <p class="text-xs text-[var(--text-muted)] mb-1">${farmerName}${loc ? ' · ' + loc : ''}</p>
-          <h3 class="font-bold text-[var(--text-dark)] mb-1">${p.name}</h3>
-          <p class="text-xs text-[var(--text-muted)] mb-3">${p.category ? p.category.name : ''}</p>
-          <div class="flex items-center justify-between">
+          <h3 class="font-bold text-[var(--text-dark)] mb-1 line-clamp-2">${p.name}</h3>
+          <div class="flex items-center justify-between mt-3">
             <span class="font-display text-lg font-bold text-[var(--green-mid)]">₹${p.price}<span class="text-xs font-normal text-[var(--text-muted)]">/${p.unit}</span></span>
             <button type="button" class="btn-primary py-1.5 px-3 text-sm add-cart" data-id="${p.id}" ${p.stock < 1 ? 'disabled' : ''}>${p.stock < 1 ? 'Out of stock' : 'Add to cart'}</button>
           </div>
@@ -60,6 +64,13 @@ async function loadProducts(container) {
       if (p.stock >= 1) {
         card.querySelector('.add-cart').addEventListener('click', (e) => { e.stopPropagation(); addToCart(container, p.id); });
       }
+      card.querySelector('.wishlist-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const btn = e.currentTarget;
+        const on = btn.textContent === '❤️';
+        btn.textContent = on ? '🤍' : '❤️';
+        if (!on) showToast('Added to wishlist (demo)');
+      });
       grid.appendChild(card);
     });
     renderPagination(container, meta);

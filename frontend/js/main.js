@@ -1,3 +1,4 @@
+import './utils/imgFallback.js';
 import { api } from './api.js';
 import { getRoute, navigateTo } from './router.js';
 import { renderLanding } from './views/landing.js';
@@ -39,13 +40,14 @@ function renderNav(container) {
     api.auth.me().then(({ data }) => { userLabel = data.firstName || 'Account'; }).catch(() => {});
   }
   container.innerHTML = `
-    <nav class="fixed top-0 left-0 right-0 z-[100] flex items-center justify-between px-4 md:px-6 py-3 bg-[var(--green-dark)]/95 backdrop-blur border-b border-[var(--gold)]/20">
-      <a href="#/" data-link class="font-display text-xl md:text-2xl font-bold text-[var(--gold)]">Kisan<span class="text-white">Bazaar</span></a>
+    <nav class="fixed top-0 left-0 right-0 z-[100] flex items-center justify-between px-4 md:px-6 py-3 bg-[var(--nav-bg)] border-b border-[var(--nav-border)] shadow-md">
+      <a href="#/" data-link class="font-display text-xl md:text-2xl font-bold text-[var(--gold)] no-underline">Kisan<span class="text-[var(--text-on-dark)]">Bazaar</span></a>
       <div class="flex items-center gap-2 md:gap-4">
-        <a href="#/browse" data-link class="text-white/80 hover:text-[var(--gold)] text-sm font-medium no-underline">Browse</a>
-        <a href="#/cart" data-link class="text-white/80 hover:text-[var(--gold)] text-sm font-medium no-underline flex items-center gap-1">Cart <span id="nav-cart-count" class="bg-[var(--gold)]/90 text-white rounded-full min-w-[1.25rem] h-5 px-1.5 flex items-center justify-center text-xs font-bold">0</span></a>
-        <a href="#/orders" data-link class="text-white/80 hover:text-[var(--gold)] text-sm font-medium no-underline hidden sm:inline">Orders</a>
-        ${isLoggedIn ? `<a href="#/farmer" data-link class="text-white/80 hover:text-[var(--gold)] text-sm font-medium no-underline hidden sm:inline">Dashboard</a><a href="#/" data-link data-logout class="text-white/70 hover:text-red-300 text-sm no-underline">Logout</a>` : `<a href="#/login" data-link class="btn-outline no-underline py-2 px-3 text-sm">Login</a><a href="#/login?tab=register" data-link class="btn-primary no-underline py-2 px-3 text-sm">Get Started</a>`}
+        <a href="#/browse" data-link class="text-[var(--text-on-nav-muted)] hover:text-[var(--gold)] text-sm font-medium no-underline">Browse</a>
+        <a href="#/cart" data-link class="text-[var(--text-on-nav-muted)] hover:text-[var(--gold)] text-sm font-medium no-underline flex items-center gap-1">Cart <span id="nav-cart-count" class="bg-[var(--gold)] text-[var(--green-dark)] rounded-full min-w-[1.25rem] h-5 px-1.5 flex items-center justify-center text-xs font-bold">0</span></a>
+        <a href="#/orders" data-link class="text-[var(--text-on-nav-muted)] hover:text-[var(--gold)] text-sm font-medium no-underline hidden sm:inline">Orders</a>
+        ${isLoggedIn ? `<a href="#/farmer" data-link class="text-[var(--text-on-nav-muted)] hover:text-[var(--gold)] text-sm font-medium no-underline hidden sm:inline">Dashboard</a><a href="#/" data-link data-logout class="text-[var(--text-on-nav-muted)] hover:text-red-300 text-sm no-underline">Logout</a>` : `<a href="#/login" data-link class="btn-outline no-underline py-2 px-3 text-sm">Login</a><a href="#/login?tab=register" data-link class="btn-primary no-underline py-2 px-3 text-sm">Get Started</a>`}
+        <a href="http://localhost:3000/api-docs" target="_blank" rel="noopener noreferrer" class="text-[var(--text-on-nav-muted)] hover:text-[var(--gold)] text-xs font-medium no-underline hidden md:inline" title="API documentation">API</a>
       </div>
     </nav>
   `;

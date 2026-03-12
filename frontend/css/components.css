@@ -9,13 +9,18 @@
   font-weight: 600;
   transition: all 0.2s;
   background: var(--green-mid);
-  color: white;
-  border: none;
+  color: var(--text-on-dark);
+  border: 2px solid var(--green-dark);
   cursor: pointer;
 }
 .btn-primary:hover {
   background: var(--green-dark);
+  border-color: var(--green-dark);
   transform: translateY(-1px);
+}
+.btn-primary:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 .btn-primary:disabled {
   opacity: 0.6;
@@ -59,6 +64,11 @@
 .btn-outline:hover {
   background: var(--gold);
   color: var(--green-dark);
+  border-color: var(--gold);
+}
+.btn-outline:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 
 .btn-ghost {
@@ -121,7 +131,12 @@
 }
 .input:focus {
   border-color: var(--green-mid);
-  box-shadow: 0 0 0 3px rgba(45, 106, 52, 0.1);
+  box-shadow: 0 0 0 3px rgba(30, 107, 40, 0.2);
+  outline: none;
+}
+.input:focus-visible {
+  outline: 2px solid var(--green-mid);
+  outline-offset: 0;
 }
 .input.error {
   border-color: var(--red);
@@ -222,6 +237,8 @@
 }
 .field-error {
   display: none;
+  color: var(--red);
+  font-size: 0.8125rem;
 }
 .field-error.show {
   display: block;
@@ -242,13 +259,26 @@
 }
 
 .hero-bg {
-  background-image: linear-gradient(to bottom right, rgba(15, 35, 19, 0.85), rgba(45, 106, 52, 0.75)), url('https://images.unsplash.com/photo-1500937386664-56d1dfef3854?w=1600&q=80');
+  background-color: var(--green-dark, #0d2812);
+  background-image: linear-gradient(to bottom right, rgba(10, 31, 13, 0.9), rgba(30, 107, 40, 0.8)), url('https://images.unsplash.com/photo-1500937386664-56d1dfef3854?w=1600&q=80');
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
 }
+/* Success overlay checkmark */
+#success-overlay .text-5xl {
+  color: var(--green-mid);
+  font-weight: bold;
+  line-height: 1;
+}
+
+.delivery-opt:has(input:checked) {
+  border-color: var(--green-mid);
+  background: rgba(30, 107, 40, 0.06);
+}
 
 .hero-bg-side {
+  background-color: var(--green-dark, #0d2812);
   background-image: linear-gradient(135deg, rgba(15, 35, 19, 0.92), rgba(45, 106, 52, 0.88)), url('https://images.unsplash.com/photo-1464226184884-fa280b87c399?w=800&q=80');
   background-size: cover;
   background-position: center;

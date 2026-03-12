@@ -12,8 +12,8 @@ export function renderLanding(container, ctx) {
           KisanBazaar connects farmers directly with consumers — no middlemen, fair prices, fresher produce.
         </p>
         <div class="flex gap-4 flex-wrap">
-          <button type="button" data-nav="#/login?tab=register&role=consumer" class="btn-primary bg-[var(--gold)] text-[var(--green-dark)] hover:bg-[#f0bc40] py-3 px-8 text-base border-none cursor-pointer">Shop Fresh Produce</button>
-          <button type="button" data-nav="#/login?tab=register&role=farmer" class="rounded-xl border-2 border-white/50 text-white py-3 px-8 font-bold bg-transparent cursor-pointer hover:bg-white/10 hover:border-white">Sell Your Harvest</button>
+          <button type="button" data-nav="#/login?tab=register&role=consumer" class="btn-primary bg-[var(--gold)] text-[var(--green-dark)] hover:bg-[#e09a15] py-3 px-8 text-base border-2 border-[var(--gold)] cursor-pointer font-bold">Shop Fresh Produce</button>
+          <button type="button" data-nav="#/login?tab=register&role=farmer" class="rounded-xl border-2 border-white text-white py-3 px-8 font-bold bg-transparent cursor-pointer hover:bg-white/15 hover:border-white">Sell Your Harvest</button>
         </div>
         <div class="flex gap-10 mt-14 text-white/60">
           <div><div class="font-display text-2xl font-black text-[var(--gold)]">2,400+</div><div class="text-sm">Farmers</div></div>
@@ -53,12 +53,12 @@ export function renderLanding(container, ctx) {
         <h2 class="font-display text-3xl md:text-4xl text-white mb-4">Ready to Join?</h2>
         <p class="text-white/90 mb-8 text-lg">Whether you grow it or want to eat it — KisanBazaar has a place for you.</p>
         <div class="flex gap-4 justify-center flex-wrap">
-          <button type="button" data-nav="#/login?tab=register&role=farmer" class="btn-primary bg-[var(--gold)] text-[var(--green-dark)] border-none cursor-pointer py-3 px-8">I'm a Farmer</button>
-          <button type="button" data-nav="#/login?tab=register&role=consumer" class="rounded-xl border-2 border-white/50 text-white py-3 px-8 font-semibold bg-transparent cursor-pointer hover:bg-white/10">I'm a Consumer</button>
+          <button type="button" data-nav="#/login?tab=register&role=farmer" class="btn-primary bg-[var(--gold)] text-[var(--green-dark)] border-2 border-[var(--gold)] cursor-pointer py-3 px-8 font-bold">I'm a Farmer</button>
+          <button type="button" data-nav="#/login?tab=register&role=consumer" class="rounded-xl border-2 border-white text-white py-3 px-8 font-semibold bg-transparent cursor-pointer hover:bg-white/15">I'm a Consumer</button>
         </div>
       </div>
     </section>
-    <footer class="bg-[#0f2313] text-white/60 py-12 px-6">
+    <footer class="bg-[var(--nav-bg)] text-[var(--text-on-nav-muted)] py-12 px-6 border-t border-[var(--nav-border)]">
       <div class="max-w-5xl mx-auto text-center text-sm">© 2025 KisanBazaar. Made for Indian Farmers.</div>
     </footer>
   `;

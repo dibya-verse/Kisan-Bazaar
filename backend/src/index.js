@@ -1,7 +1,10 @@
 const express = require('express');
 const cors = require('cors');
+const swaggerUi = require('swagger-ui-express');
 const config = require('./config');
 const errorHandler = require('./middleware/errorHandler');
+const requestLogger = require('./middleware/requestLogger');
+const openApiSpec = require('../openapi.json');
 
 const authRoutes = require('./routes/auth');
 const categoriesRoutes = require('./routes/categories');
@@ -18,10 +21,17 @@ app.set('jwtSecret', config.jwtSecret);
 
 app.use(cors({ origin: config.frontendUrl, credentials: true }));
 app.use(express.json());
+app.use(requestLogger);
 
 app.get('/health', (req, res) => {
   res.json({ success: true, data: { status: 'ok', timestamp: new Date().toISOString() } });
 });
+
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpec, {
+  customSiteTitle: 'KisanBazaar API Docs',
+  customCss: '.swagger-ui .topbar { display: none }',
+}));
+app.get('/api-docs.json', (req, res) => res.json(openApiSpec));
 
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/categories', categoriesRoutes);

@@ -1,18 +1,26 @@
 :root {
-  --green-dark: #1a3a1f;
-  --green-mid: #2d6a34;
-  --green-light: #4caf50;
-  --gold: #e8a82a;
+  /* Primary – avoid camouflage: darker greens and clear gold */
+  --green-dark: #0d2812;
+  --green-mid: #1e6b28;
+  --green-light: #2d8b3a;
+  --gold: #c9861a;
   --gold-light: #fef3c7;
-  --cream: #fdf6e3;
-  --brown: #6b3f1f;
+  --cream: #f8f6f0;
+  --brown: #5c3612;
   --white: #ffffff;
+  /* Text – high contrast on light and dark */
   --text-dark: #1a1a1a;
-  --text-muted: #6b7280;
-  --border: #e5e7eb;
-  --red: #ef4444;
-  --blue: #3b82f6;
-  --orange: #f97316;
+  --text-muted: #4b5563;
+  --text-on-dark: #ffffff;
+  --text-on-nav: rgba(255,255,255,0.95);
+  --text-on-nav-muted: rgba(255,255,255,0.8);
+  --border: #d1d5db;
+  --red: #dc2626;
+  --blue: #2563eb;
+  --orange: #ea580c;
+  /* Nav – solid dark so gold and white don’t blend */
+  --nav-bg: #0a1f0d;
+  --nav-border: rgba(200,134,26,0.4);
   --font-display: 'Playfair Display', Georgia, serif;
   --font-sans: 'DM Sans', system-ui, sans-serif;
 }

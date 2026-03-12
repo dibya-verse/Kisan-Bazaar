@@ -35,6 +35,7 @@ router.get('/', authMiddleware, async (req, res, next) => {
         include: {
           items: { include: { product: { include: { category: true } } } },
           appliedCoupon: true,
+          user: { select: { id: true, firstName: true, lastName: true } },
         },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
