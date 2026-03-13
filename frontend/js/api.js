@@ -1,5 +1,16 @@
 const API_BASE = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || '/api/v1';
 
+/** Resolve product image URL (for same- or cross-origin). Use for img src. */
+export function getImageSrc(url) {
+  if (!url) return '';
+  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+  const base = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || '';
+  const origin = base ? base.replace(/\/api\/v1\/?$/, '') : '';
+  return origin ? origin + url : url;
+}
+
+const USER_KEY = 'kisanbazaar_user';
+
 function getToken() {
   return localStorage.getItem('kisanbazaar_token');
 }
@@ -7,6 +18,20 @@ function getToken() {
 function setToken(token) {
   if (token) localStorage.setItem('kisanbazaar_token', token);
   else localStorage.removeItem('kisanbazaar_token');
+}
+
+function getStoredUser() {
+  try {
+    const s = localStorage.getItem(USER_KEY);
+    return s ? JSON.parse(s) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function setStoredUser(user) {
+  if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+  else localStorage.removeItem(USER_KEY);
 }
 
 function getAuthHeaders() {
@@ -41,18 +66,55 @@ export const api = {
   delete: (path) => request('DELETE', path),
   getToken,
   setToken,
+  getStoredUser,
+  setStoredUser,
   isLoggedIn: () => !!getToken(),
+  isFarmer: () => {
+    const u = getStoredUser();
+    return u && (u.role === 'farmer' || u.role === 'admin');
+  },
+  logout: () => {
+    setToken(null);
+    setStoredUser(null);
+  },
 };
 
 api.auth = {
   register: (body) => api.post('/auth/register', body),
   login: (body) => api.post('/auth/login', body),
   me: () => api.get('/auth/me'),
+  forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
+  resetPassword: (body) => api.post('/auth/reset-password', body),
+  changePassword: (body) => api.post('/auth/change-password', body),
 };
+
 
 api.categories = {
   list: () => api.get('/categories'),
   get: (id) => api.get('/categories/' + id),
+};
+
+api.upload = {
+  image: async (file) => {
+    const form = new FormData();
+    form.append('image', file);
+    const token = getToken();
+    const headers = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(API_BASE + '/upload', {
+      method: 'POST',
+      headers,
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error?.message || res.statusText);
+      err.status = res.status;
+      err.code = data.error?.code;
+      throw err;
+    }
+    return data;
+  },
 };
 
 api.products = {
@@ -70,10 +132,11 @@ api.products = {
 api.cart = {
   get: () => api.get('/cart'),
   update: (body) => api.patch('/cart', body),
-  addItem: (productId, quantity = 1) => api.post('/cart/items', { productId, quantity }),
+  addItem: (productId, quantity = 1, variantId = null) => api.post('/cart/items', { productId, quantity, variantId }),
   updateItem: (id, quantity) => api.patch('/cart/items/' + id, { quantity }),
   removeItem: (id) => api.delete('/cart/items/' + id),
 };
+
 
 api.coupons = {
   validate: (code, cartTotal) => api.post('/coupons/validate', { code, cartTotal }),
@@ -87,6 +150,23 @@ api.orders = {
   get: (id) => api.get('/orders/' + id),
   create: (body) => api.post('/orders', body),
   updateStatus: (id, status) => api.patch('/orders/' + id, { status }),
+  verifyOtp: (id, otp, proofOfDeliveryUrl) => api.post('/orders/' + id + '/verify-otp', { otp, proofOfDeliveryUrl }),
+  downloadInvoice: async (id) => {
+    const res = await fetch(`${API_BASE}/orders/${id}/invoice`, {
+      method: 'GET',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) throw new Error('Failed to download invoice');
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Invoice-${id.slice(-6).toUpperCase()}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    if (a.parentNode) a.parentNode.removeChild(a);
+  },
 };
 
 api.reviews = {
@@ -103,4 +183,18 @@ api.messages = {
     return api.get('/messages' + (q ? '?' + q : ''));
   },
   send: (receiverId, text) => api.post('/messages', { receiverId, text }),
+};
+
+api.profile = {
+  addresses: {
+    list: () => api.get('/profile/addresses'),
+    add: (body) => api.post('/profile/addresses', body),
+    update: (id, body) => api.patch('/profile/addresses/' + id, body),
+    remove: (id) => api.delete('/profile/addresses/' + id),
+  },
+  payments: {
+    list: () => api.get('/profile/payments'),
+    add: (body) => api.post('/profile/payments', body),
+    remove: (id) => api.delete('/profile/payments/' + id),
+  },
 };

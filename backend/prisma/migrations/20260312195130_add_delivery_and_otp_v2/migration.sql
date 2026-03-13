@@ -1,0 +1,5 @@
+-- AlterTable
+ALTER TABLE "Order" ADD COLUMN "deliveryDate" DATETIME;
+ALTER TABLE "Order" ADD COLUMN "dispatchDate" DATETIME;
+ALTER TABLE "Order" ADD COLUMN "otp" TEXT;
+ALTER TABLE "Order" ADD COLUMN "otpExpiresAt" DATETIME;

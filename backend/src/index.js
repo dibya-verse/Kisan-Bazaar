@@ -1,5 +1,8 @@
 const express = require('express');
+const path = require('path');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const swaggerUi = require('swagger-ui-express');
 const config = require('./config');
 const errorHandler = require('./middleware/errorHandler');
@@ -7,6 +10,7 @@ const requestLogger = require('./middleware/requestLogger');
 const openApiSpec = require('../openapi.json');
 
 const authRoutes = require('./routes/auth');
+const uploadRoutes = require('./routes/upload');
 const categoriesRoutes = require('./routes/categories');
 const productsRoutes = require('./routes/products');
 const cartRoutes = require('./routes/cart');
@@ -14,14 +18,32 @@ const couponsRoutes = require('./routes/coupons');
 const ordersRoutes = require('./routes/orders');
 const reviewsRoutes = require('./routes/reviews');
 const messagesRoutes = require('./routes/messages');
+const profileRoutes = require('./routes/profile');
 
 const app = express();
 
 app.set('jwtSecret', config.jwtSecret);
 
+app.use(helmet());
 app.use(cors({ origin: config.frontendUrl, credentials: true }));
 app.use(express.json());
 app.use(requestLogger);
+
+const rateLimitJson = (message) => (req, res) => {
+  res.status(429).json({ success: false, error: { code: 'RATE_LIMIT', message, details: [] } });
+};
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  handler: rateLimitJson('Too many login attempts'),
+});
+const apiLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 200,
+  handler: rateLimitJson('Too many requests'),
+});
+
+app.use('/upload', express.static(path.join(__dirname, '../upload')));
 
 app.get('/health', (req, res) => {
   res.json({ success: true, data: { status: 'ok', timestamp: new Date().toISOString() } });
@@ -33,7 +55,9 @@ app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpec, {
 }));
 app.get('/api-docs.json', (req, res) => res.json(openApiSpec));
 
-app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1', apiLimiter);
+app.use('/api/v1/auth', authLimiter, authRoutes);
+app.use('/api/v1/upload', uploadRoutes);
 app.use('/api/v1/categories', categoriesRoutes);
 app.use('/api/v1/products', productsRoutes);
 app.use('/api/v1/cart', cartRoutes);
@@ -41,6 +65,7 @@ app.use('/api/v1/coupons', couponsRoutes);
 app.use('/api/v1/orders', ordersRoutes);
 app.use('/api/v1/reviews', reviewsRoutes);
 app.use('/api/v1/messages', messagesRoutes);
+app.use('/api/v1/profile', profileRoutes);
 
 app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) {

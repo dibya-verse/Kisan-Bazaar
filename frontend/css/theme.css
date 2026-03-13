@@ -1,34 +1,35 @@
 :root {
-  /* Primary – avoid camouflage: darker greens and clear gold */
-  --green-dark: #0d2812;
-  --green-mid: #1e6b28;
-  --green-light: #2d8b3a;
-  --gold: #c9861a;
-  --gold-light: #fef3c7;
-  --cream: #f8f6f0;
+  /* Primary – Vibrant quick-commerce green */
+  --green-dark: #008C4A;
+  --green-mid: #00A859;
+  --green-light: #34C759;
+  --gold: #FFC107;
+  --gold-light: #FFF8E1;
+  --cream: #F9FAFB;
   --brown: #5c3612;
   --white: #ffffff;
   /* Text – high contrast on light and dark */
-  --text-dark: #1a1a1a;
-  --text-muted: #4b5563;
+  --text-dark: #111827;
+  --text-muted: #6B7280;
   --text-on-dark: #ffffff;
-  --text-on-nav: rgba(255,255,255,0.95);
-  --text-on-nav-muted: rgba(255,255,255,0.8);
-  --border: #d1d5db;
-  --red: #dc2626;
-  --blue: #2563eb;
-  --orange: #ea580c;
-  /* Nav – solid dark so gold and white don’t blend */
-  --nav-bg: #0a1f0d;
-  --nav-border: rgba(200,134,26,0.4);
-  --font-display: 'Playfair Display', Georgia, serif;
-  --font-sans: 'DM Sans', system-ui, sans-serif;
+  --text-on-nav: rgba(255,255,255,0.98);
+  --text-on-nav-muted: rgba(255,255,255,0.85);
+  --border: #E5E7EB;
+  --red: #Ef4444;
+  --blue: #3B82F6;
+  --orange: #F97316;
+  /* Nav – Clean white nav for quick commerce look */
+  --nav-bg: #ffffff;
+  --nav-border: #E5E7EB;
+  --font-display: 'Outfit', 'Playfair Display', sans-serif;
+  --font-sans: 'Inter', 'DM Sans', system-ui, sans-serif;
 }
 
 body {
   font-family: var(--font-sans);
   color: var(--text-dark);
   background: var(--cream);
+  -webkit-font-smoothing: antialiased;
 }
 
 .font-display {

@@ -1,10 +1,8 @@
 const express = require('express');
-const { PrismaClient } = require('@prisma/client');
-const { authMiddleware } = require('../middleware/auth');
-const { requireRole } = require('../middleware/auth');
+const { authMiddleware, requireRole } = require('../middleware/auth');
+const { prisma } = require('../lib/prisma');
 
 const router = express.Router();
-const prisma = new PrismaClient();
 
 const defaultLimit = 20;
 

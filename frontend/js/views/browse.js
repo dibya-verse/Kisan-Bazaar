@@ -1,11 +1,22 @@
-import { api } from '../api.js';
+// ---------------------------------------------------------------------------
+// browse.js - Renders the Product Browsing and Wishlist views.
+// ---------------------------------------------------------------------------
+
+import { icons } from '../utils/icons.js';
+import { api, getImageSrc } from '../api.js';
 import { showToast } from '../modal.js';
 import { navigateTo } from '../router.js';
+import { getWishlist, toggleWishlist, isInWishlist } from '../utils/wishlist.js';
+import { createProductCard } from '../components/ProductCard.js';
+import { debounce } from '../utils/debounce.js';
 
+// ---- Module Level State ----
 let page = 1;
 let category = '';
 let locationFilter = '';
 let sort = 'createdAt_desc';
+let searchQuery = '';
+let wishlistMode = false;
 
 function renderPagination(container, meta) {
   const div = container.querySelector('#pagination');
@@ -16,7 +27,7 @@ function renderPagination(container, meta) {
   for (let i = 1; i <= Math.min(totalPages, 5); i++) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'w-10 h-10 rounded-lg border-2 border-[var(--border)] bg-white font-semibold hover:border-[var(--green-mid)] ' + (i === page ? 'bg-[var(--green-mid)] border-[var(--green-mid)] text-white' : '');
+    btn.className = 'w-10 h-10 rounded-lg border-2 border-gray-100 bg-white font-black text-xs hover:border-green-600 transition-all ' + (i === page ? 'bg-green-600 border-green-600 text-white' : 'text-gray-400');
     btn.textContent = i;
     const p = i;
     btn.onclick = () => { page = p; loadProducts(container); };
@@ -25,135 +36,284 @@ function renderPagination(container, meta) {
 }
 
 async function loadProducts(container) {
-  container.querySelector('#loading').classList.remove('hidden');
-  container.querySelector('#empty').classList.add('hidden');
-  container.querySelector('#products-grid').innerHTML = '';
+  const loadingEl = container.querySelector('#loading');
+  const emptyEl = container.querySelector('#empty');
+  const gridEl = container.querySelector('#products-grid');
+  
+  loadingEl.classList.remove('hidden');
+  emptyEl.classList.add('hidden');
+  gridEl.innerHTML = '';
+
   try {
-    const params = { page, limit: 12, sort };
-    if (category) params.category = category;
-    if (locationFilter) params.location = locationFilter;
-    const { data, meta } = await api.products.list(params);
-    container.querySelector('#loading').classList.add('hidden');
-    container.querySelector('#result-count').textContent = meta ? meta.total : data.length;
-    if (data.length === 0) {
-      container.querySelector('#empty').classList.remove('hidden');
-      return;
-    }
-    const grid = container.querySelector('#products-grid');
-    data.forEach((p) => {
-      const card = document.createElement('div');
-      card.className = 'card overflow-hidden cursor-pointer hover:shadow-lg transition-all';
-      const farmerName = p.farmer ? `${p.farmer.firstName} ${p.farmer.lastName}` : '';
-      const loc = p.location || (p.farmer && p.farmer.location) || '';
-      const categoryName = p.category ? p.category.name : '';
-      card.innerHTML = `
-        <div class="relative h-40 bg-gradient-to-br from-green-50 to-green-100 flex items-center justify-center text-5xl overflow-hidden">
-          ${p.imageUrl ? `<img src="${p.imageUrl}" alt="${(p.name || '').replace(/"/g, '&quot;')}" class="w-full h-full object-cover" onerror="this.onerror=null;window.__imgFallback&&window.__imgFallback(this)"/>` : '<span>🌾</span>'}
-          ${categoryName ? `<span class="absolute top-2 left-2 px-2 py-0.5 rounded-md text-xs font-semibold bg-white/90 text-[var(--green-dark)] shadow-sm">${categoryName}</span>` : ''}
-          <button type="button" class="wishlist-btn absolute top-2 right-2 w-8 h-8 rounded-full bg-white/90 flex items-center justify-center text-lg cursor-pointer border-none shadow-sm hover:bg-white" title="Add to wishlist" aria-label="Wishlist">🤍</button>
-        </div>
-        <div class="p-4">
-          <p class="text-xs text-[var(--text-muted)] mb-1">${farmerName}${loc ? ' · ' + loc : ''}</p>
-          <h3 class="font-bold text-[var(--text-dark)] mb-1 line-clamp-2">${p.name}</h3>
-          <div class="flex items-center justify-between mt-3">
-            <span class="font-display text-lg font-bold text-[var(--green-mid)]">₹${p.price}<span class="text-xs font-normal text-[var(--text-muted)]">/${p.unit}</span></span>
-            <button type="button" class="btn-primary py-1.5 px-3 text-sm add-cart" data-id="${p.id}" ${p.stock < 1 ? 'disabled' : ''}>${p.stock < 1 ? 'Out of stock' : 'Add to cart'}</button>
+    let data;
+    let meta;
+    if (wishlistMode) {
+      const ids = getWishlist();
+      if (ids.length === 0) {
+        loadingEl.classList.add('hidden');
+        emptyEl.classList.remove('hidden');
+        emptyEl.innerHTML = `
+          <div class="py-20 flex flex-col items-center">
+            <div class="w-20 h-20 bg-gray-50 text-gray-200 rounded-full flex items-center justify-center mb-6">${icons.heart}</div>
+            <h3 class="text-xl font-black text-gray-900">Wishlist empty</h3>
+            <p class="text-gray-400 font-bold text-[10px] uppercase tracking-widest mt-2">Save items you love for later.</p>
           </div>
+        `;
+        return;
+      }
+      const res = await api.products.list({ limit: 100, sort });
+      data = (res.data || []).filter((p) => ids.includes(p.id));
+      meta = { total: data.length };
+    } else {
+      const params = { page, limit: 12, sort };
+      if (category) params.category = category;
+      if (locationFilter) params.location = locationFilter;
+      if (searchQuery) params.q = searchQuery;
+      const res = await api.products.list(params);
+      data = res.data || [];
+      meta = res.meta || {};
+      
+      // Sort: Sold-out items to the bottom
+      data.sort((a, b) => {
+        const aAvail = (a.stock >= 1 || (a.variants && a.variants.some(v => v.stock > 0))) ? 1 : 0;
+        const bAvail = (b.stock >= 1 || (b.variants && b.variants.some(v => v.stock > 0))) ? 1 : 0;
+        return bAvail - aAvail; // 1 (available) before 0 (sold out)
+      });
+    }
+    
+    loadingEl.classList.add('hidden');
+    container.querySelector('#result-count').textContent = meta ? meta.total : data.length;
+    
+    if (!data || data.length === 0) {
+      emptyEl.classList.remove('hidden');
+      emptyEl.innerHTML = `
+        <div class="py-20 flex flex-col items-center">
+          <div class="w-20 h-20 bg-gray-50 text-gray-200 rounded-full flex items-center justify-center mb-6">${icons.search}</div>
+          <h3 class="text-xl font-black text-gray-900">No produce found</h3>
+          <p class="text-gray-400 font-bold text-[10px] uppercase tracking-widest mt-2">Try adjusting your filters or search.</p>
+          <button id="clear-filters-btn" class="mt-8 bg-gray-900 text-white px-8 py-3 rounded-2xl font-black text-[10px] uppercase tracking-widest">Clear All</button>
         </div>
       `;
-      if (p.stock >= 1) {
-        card.querySelector('.add-cart').addEventListener('click', (e) => { e.stopPropagation(); addToCart(container, p.id); });
-      }
-      card.querySelector('.wishlist-btn')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const btn = e.currentTarget;
-        const on = btn.textContent === '❤️';
-        btn.textContent = on ? '🤍' : '❤️';
-        if (!on) showToast('Added to wishlist (demo)');
+      emptyEl.querySelector('#clear-filters-btn')?.addEventListener('click', () => {
+        category = ''; locationFilter = ''; searchQuery = '';
+        container.querySelector('#local-search').value = '';
+        loadProducts(container);
+        renderFiltersPanel(container, container.querySelector('#browse-filters-sidebar'));
       });
-      grid.appendChild(card);
+      return;
+    }
+
+    data.forEach((p) => {
+      const card = createProductCard(
+        p,
+        (productId, variantId, qty) => addToCart(container, productId, variantId, qty),
+        (productId) => {
+          const added = toggleWishlist(productId);
+          loadProducts(container);
+          showToast(added ? 'Added to wishlist' : 'Removed');
+        }
+      );
+      gridEl.appendChild(card);
     });
-    renderPagination(container, meta);
+    
+    if (!wishlistMode) renderPagination(container, meta);
   } catch (e) {
-    container.querySelector('#loading').classList.add('hidden');
-    container.querySelector('#empty').classList.remove('hidden');
-    container.querySelector('#empty').textContent = 'Failed to load products. Try again.';
+    loadingEl.classList.add('hidden');
+    showToast('Failed to load products', 'error');
   }
 }
 
-async function addToCart(container, productId) {
+async function addToCart(container, productId, variantId = null, qty = 1) {
   if (!api.isLoggedIn()) {
-    showToast('Please login to add to cart', 'error');
-    setTimeout(() => navigateTo('#/login?redirect=cart'), 500);
+    showToast('Login to shop', 'error');
+    navigateTo('#/login');
     return;
   }
   try {
-    await api.cart.addItem(productId, 1);
-    showToast('Added to cart');
+    await api.cart.addItem(productId, qty || 1, variantId);
+    showToast('Cart updated');
     const countEl = document.getElementById('nav-cart-count');
-    if (countEl) api.cart.get().then(({ data }) => { countEl.textContent = (data?.items?.reduce((s, i) => s + i.quantity, 0) || 0); }).catch(() => {});
+    
+    // Fetch updated cart to show sticky strip
+    api.cart.get().then(({ data }) => { 
+      const n = data?.items?.reduce((s, i) => s + i.quantity, 0) || 0;
+      const total = data?.totalAmount || 0;
+      
+      if (countEl) {
+        countEl.textContent = n;
+        countEl.classList.toggle('hidden', n === 0);
+      }
+      
+      updateStickyCart(n, total);
+    }).catch(() => {});
   } catch (e) {
-    showToast(e.message || 'Failed to add to cart', 'error');
+    showToast('Cart error', 'error');
   }
 }
 
-async function loadCategories(container) {
-  const { data } = await api.categories.list();
-  const list = container.querySelector('#category-list');
-  list.innerHTML = '<button type="button" class="cat-btn text-left py-2 px-3 rounded-lg font-medium hover:bg-[#f3f7f4] cursor-pointer bg-[var(--green-mid)]/10 text-[var(--green-mid)] font-bold" data-cat="">All</button>';
-  data.forEach((c) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'cat-btn text-left py-2 px-3 rounded-lg font-medium text-[var(--text-dark)] hover:bg-[#f3f7f4] cursor-pointer';
-    btn.dataset.cat = c.slug;
-    btn.textContent = c.name;
-    btn.addEventListener('click', () => {
-      category = c.slug;
-      container.querySelectorAll('.cat-btn').forEach((b) => b.classList.remove('bg-[var(--green-mid)]/10', 'text-[var(--green-mid)]', 'font-bold'));
-      btn.classList.add('bg-[var(--green-mid)]/10', 'text-[var(--green-mid)]', 'font-bold');
-      loadProducts(container);
+function updateStickyCart(count, total) {
+  let strip = document.getElementById('mobile-sticky-cart');
+  if (!strip) {
+    strip = document.createElement('div');
+    strip.id = 'mobile-sticky-cart';
+    strip.className = 'sticky-cart-strip md:hidden';
+    strip.onclick = () => navigateTo('#/cart');
+    document.body.appendChild(strip);
+  }
+  
+  if (count > 0) {
+    strip.innerHTML = `
+      <div class="cart-info">
+        <span class="cart-qty">${count} ITEM${count > 1 ? 'S' : ''}</span>
+        <span class="cart-total">₹${total}</span>
+      </div>
+      <div class="cart-action">
+        View Cart ${icons.chevronRight || '>'}
+      </div>
+    `;
+    // Add small delay for DOM update
+    setTimeout(() => strip.classList.add('show'), 50);
+  } else {
+    strip.classList.remove('show');
+  }
+}
+
+
+function renderFiltersPanel(container, intoEl) {
+  intoEl.innerHTML = `
+    <div class="space-y-10">
+      <div class="flex justify-between items-center">
+        <h3 class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Filter By</h3>
+        <button id="reset-filters" class="text-[10px] font-black text-green-600 uppercase tracking-widest bg-transparent border-none cursor-pointer hover:underline">Reset</button>
+      </div>
+      
+      <div class="space-y-4">
+        <label class="block text-xs font-black text-gray-900 uppercase tracking-tight">Market Segment</label>
+        <div id="category-list" class="flex flex-col gap-1">
+           <div class="h-8 bg-gray-50 rounded-lg animate-pulse"></div>
+           <div class="h-8 bg-gray-50 rounded-lg animate-pulse"></div>
+        </div>
+      </div>
+
+      <div class="space-y-4">
+        <label class="block text-xs font-black text-gray-900 uppercase tracking-tight">Farm Location</label>
+        <div class="relative">
+          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">${icons.mapPin}</span>
+          <input type="text" id="loc-filter-input" class="w-full bg-gray-50 border border-gray-100 rounded-xl py-3 pl-10 pr-4 text-xs font-bold text-gray-900 outline-none focus:bg-white focus:border-green-600 transition-all" placeholder="Enter city..." value="${locationFilter}"/>
+        </div>
+      </div>
+
+      <button id="wishlist-toggle" class="w-full py-4 rounded-2xl flex items-center justify-center gap-3 font-black text-[10px] uppercase tracking-widest border-2 transition-all cursor-pointer ${wishlistMode ? 'bg-red-50 border-red-100 text-red-500' : 'bg-gray-50 border-transparent text-gray-400 hover:bg-white hover:border-gray-100'}">
+        <span class="w-4 h-4">${wishlistMode ? icons.heartSolid : icons.heart}</span>
+        ${wishlistMode ? 'Back to Market' : 'My Wishlist'}
+      </button>
+    </div>
+  `;
+
+  intoEl.querySelector('#loc-filter-input').addEventListener('input', (e) => {
+    locationFilter = e.target.value;
+    loadProducts(container);
+  });
+
+  intoEl.querySelector('#reset-filters').addEventListener('click', () => {
+    category = ''; locationFilter = ''; searchQuery = '';
+    loadProducts(container);
+    renderFiltersPanel(container, intoEl);
+  });
+
+  intoEl.querySelector('#wishlist-toggle').addEventListener('click', () => {
+    wishlistMode = !wishlistMode;
+    loadProducts(container);
+    renderFiltersPanel(container, intoEl);
+  });
+
+  api.categories.list().then(({ data }) => {
+    const list = intoEl.querySelector('#category-list');
+    list.innerHTML = '';
+    const items = [{ slug: '', name: 'All Produce' }, ...(data || [])];
+    items.forEach(c => {
+      const btn = document.createElement('button');
+      btn.className = `w-full text-left px-4 py-3 rounded-xl text-xs font-black uppercase tracking-tight border-none cursor-pointer transition-all ${category === c.slug ? 'bg-green-600 text-white shadow-lg' : 'bg-transparent text-gray-400 hover:bg-gray-50 hover:text-gray-900'}`;
+      btn.textContent = c.name;
+      btn.addEventListener('click', () => {
+        category = c.slug;
+        loadProducts(container);
+        renderFiltersPanel(container, intoEl);
+      });
+      list.appendChild(btn);
     });
-    list.appendChild(btn);
   });
 }
 
-export function renderBrowse(container) {
+export function renderBrowse(container, ctx) {
+  const params = (ctx && ctx.params) || new URLSearchParams();
+  searchQuery = params.get('q') || '';
+  
   container.innerHTML = `
-    <div class="flex">
-      <aside class="hidden md:block w-60 flex-shrink-0 bg-white border-r border-[var(--border)] p-5 min-h-[calc(100vh-57px)] sticky top-[57px]">
-        <h3 class="text-xs font-bold uppercase text-[var(--text-muted)] mb-4">Category</h3>
-        <div id="category-list" class="flex flex-col gap-1"></div>
-        <h3 class="text-xs font-bold uppercase text-[var(--text-muted)] mt-6 mb-2">Location</h3>
-        <input type="text" id="filter-location" class="input py-2 text-sm" placeholder="e.g. Nashik"/>
-        <button type="button" id="btn-clear-filters" class="btn-ghost w-full mt-4 text-sm">Clear filters</button>
+    <div class="flex bg-gray-50 min-h-screen pt-20">
+      <!-- Sidebar Filters -->
+      <aside class="hidden lg:block w-72 flex-shrink-0 p-8 sticky top-20 self-start max-h-[calc(100vh-80px)] overflow-y-auto z-40">
+        <div class="bg-white rounded-[2.5rem] p-8 border border-gray-100 shadow-sm" id="browse-filters-sidebar"></div>
       </aside>
-      <main class="flex-1 p-6">
-        <div class="flex items-center justify-between mb-6">
-          <p class="text-sm text-[var(--text-muted)]"><strong id="result-count" class="text-[var(--text-dark)]">0</strong> products</p>
-          <select id="sort-select" class="rounded-lg border-2 border-[var(--border)] px-3 py-2 text-sm bg-white cursor-pointer">
-            <option value="createdAt_desc">Newest</option>
-            <option value="price_asc">Price: Low to High</option>
-            <option value="price_desc">Price: High to Low</option>
-          </select>
+
+      <!-- Main Content -->
+      <main class="flex-1 p-6 lg:p-12 lg:pl-4">
+        <header class="flex flex-col md:flex-row md:items-end justify-between gap-8 mb-12">
+           <div>
+             <h1 class="text-4xl font-black text-gray-900 tracking-tighter">${wishlistMode ? 'Wishlist' : 'Marketplace'}</h1>
+             <p class="text-gray-400 font-bold text-xs uppercase tracking-widest mt-2"><span id="result-count">0</span> products available for delivery.</p>
+           </div>
+           
+           <div class="flex flex-col sm:flex-row items-center gap-4 bg-white p-3 rounded-[2rem] border border-gray-100 shadow-sm flex-1 max-w-2xl">
+              <div class="flex items-center gap-3 flex-1 px-3">
+                 <span class="text-gray-400">${icons.search}</span>
+                 <input type="text" id="local-search" class="w-full bg-transparent border-none outline-none font-black text-sm text-gray-900 placeholder-gray-400" placeholder="Search the farm..." value="${searchQuery}"/>
+              </div>
+              <div class="h-8 w-[2px] bg-gray-50 hidden sm:block"></div>
+              <select id="sort-select" class="bg-transparent border-none outline-none font-black text-[10px] uppercase tracking-widest text-gray-600 cursor-pointer px-4">
+                 <option value="createdAt_desc">Recommended</option>
+                 <option value="price_asc">Cheapest</option>
+                 <option value="price_desc">Highest Quality</option>
+              </select>
+           </div>
+        </header>
+
+        <div id="products-grid" class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-6"></div>
+        
+        <div id="loading" class="text-center py-32 flex flex-col items-center animate-pulse">
+           <div class="w-12 h-12 border-4 border-gray-100 border-t-green-600 rounded-full animate-spin"></div>
+           <p class="mt-6 font-black text-[10px] uppercase tracking-widest text-gray-300">Curating the harvest...</p>
         </div>
-        <div id="products-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"></div>
-        <div id="loading" class="text-center py-12 text-[var(--text-muted)]">Loading products...</div>
-        <div id="empty" class="hidden text-center py-12 text-[var(--text-muted)]">No products found.</div>
-        <div id="pagination" class="hidden flex justify-center gap-2 mt-8"></div>
+
+        <div id="empty" class="hidden"></div>
+        <div id="pagination" class="flex justify-center gap-3 mt-16 pt-8 border-t border-gray-100"></div>
       </main>
     </div>
   `;
-  container.querySelector('#sort-select').addEventListener('change', (e) => { sort = e.target.value; loadProducts(container); });
-  container.querySelector('#filter-location').addEventListener('input', (e) => { locationFilter = e.target.value.trim(); loadProducts(container); });
-  container.querySelector('#btn-clear-filters').addEventListener('click', () => {
-    category = '';
-    locationFilter = '';
-    container.querySelector('#filter-location').value = '';
-    container.querySelectorAll('.cat-btn').forEach((b) => b.classList.remove('bg-[var(--green-mid)]/10', 'text-[var(--green-mid)]', 'font-bold'));
-    const allBtn = container.querySelector('.cat-btn[data-cat=""]');
-    if (allBtn) allBtn.classList.add('bg-[var(--green-mid)]/10', 'text-[var(--green-mid)]', 'font-bold');
+
+  renderFiltersPanel(container, container.querySelector('#browse-filters-sidebar'));
+
+  const searchInput = container.querySelector('#local-search');
+  searchInput.addEventListener('input', debounce((e) => {
+    searchQuery = e.target.value;
+    loadProducts(container);
+  }, 300));
+
+  const sortSelect = container.querySelector('#sort-select');
+  sortSelect.addEventListener('change', (e) => {
+    sort = e.target.value;
     loadProducts(container);
   });
-  loadCategories(container);
+  sortSelect.value = sort;
+
+  // Initialize sticky cart if there's already items
+  if (api.isLoggedIn() && !api.isFarmer()) {
+    api.cart.get().then(({ data }) => {
+      const n = data?.items?.reduce((s, i) => s + i.quantity, 0) || 0;
+      const total = data?.totalAmount || 0;
+      updateStickyCart(n, total);
+    }).catch(() => { showToast('Could not load cart', 'error'); });
+  }
+
   loadProducts(container);
 }

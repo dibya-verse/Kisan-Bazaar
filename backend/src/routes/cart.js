@@ -1,26 +1,26 @@
 const express = require('express');
-const { PrismaClient } = require('@prisma/client');
 const { authMiddleware } = require('../middleware/auth');
+const { prisma } = require('../lib/prisma');
 
 const router = express.Router();
-const prisma = new PrismaClient();
 
 router.get('/', authMiddleware, async (req, res, next) => {
   try {
     let cart = await prisma.cart.findUnique({
       where: { userId: req.user.id },
       include: {
-        items: { include: { product: { include: { category: true } } } },
+        items: { include: { product: { include: { category: true, variants: true } }, variant: true } },
       },
     });
     if (!cart) {
       cart = await prisma.cart.create({
         data: { userId: req.user.id },
         include: {
-          items: { include: { product: { include: { category: true } } } },
+          items: { include: { product: { include: { category: true, variants: true } }, variant: true } },
         },
       });
     }
+
     res.json({ success: true, data: cart });
   } catch (e) {
     next(e);
@@ -48,7 +48,7 @@ router.patch('/', authMiddleware, async (req, res, next) => {
 
 router.post('/items', authMiddleware, async (req, res, next) => {
   try {
-    const { productId, quantity = 1 } = req.body;
+    const { productId, variantId, quantity = 1 } = req.body;
     if (!productId) {
       return res.status(400).json({
         success: false,
@@ -58,28 +58,37 @@ router.post('/items', authMiddleware, async (req, res, next) => {
     let cart = await prisma.cart.findUnique({ where: { userId: req.user.id } });
     if (!cart) cart = await prisma.cart.create({ data: { userId: req.user.id } });
 
-    const product = await prisma.product.findUnique({ where: { id: productId } });
+    const product = await prisma.product.findUnique({ where: { id: productId }, include: { variants: true } });
     if (!product || !product.isActive) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Product not found', details: [] } });
     }
+    
+    if (variantId) {
+      const variant = product.variants.find(v => v.id === variantId);
+      if (!variant || !variant.isActive) {
+        return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Variant not found', details: [] } });
+      }
+    }
+
     const qty = Math.max(1, parseInt(quantity) || 1);
 
     const existing = await prisma.cartItem.findUnique({
-      where: { cartId_productId: { cartId: cart.id, productId } },
+      where: { cartId_productId_variantId: { cartId: cart.id, productId, variantId: variantId || null } },
     });
     if (existing) {
       const updated = await prisma.cartItem.update({
         where: { id: existing.id },
         data: { quantity: existing.quantity + qty },
-        include: { product: { include: { category: true } } },
+        include: { product: { include: { category: true, variants: true } }, variant: true },
       });
       return res.json({ success: true, data: updated });
     }
     const item = await prisma.cartItem.create({
-      data: { cartId: cart.id, productId, quantity: qty },
-      include: { product: { include: { category: true } } },
+      data: { cartId: cart.id, productId, variantId: variantId || null, quantity: qty },
+      include: { product: { include: { category: true, variants: true } }, variant: true },
     });
     res.status(201).json({ success: true, data: item });
+
   } catch (e) {
     next(e);
   }

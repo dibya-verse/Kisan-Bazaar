@@ -1,30 +1,30 @@
 const express = require('express');
-const { PrismaClient } = require('@prisma/client');
-const { authMiddleware } = require('../middleware/auth');
-const { requireRole } = require('../middleware/auth');
+const { authMiddleware, requireRole } = require('../middleware/auth');
+const { logAction } = require('../utils/audit');
+const { prisma } = require('../lib/prisma');
 
 const router = express.Router();
-const prisma = new PrismaClient();
 
 const defaultLimit = 20;
 const maxLimit = 100;
 
-router.get('/', async (req, res, next) => {
+// When ?my=true, require auth so we can filter by req.user.id
+router.get('/', (req, res, next) => {
+  if (req.query.my === 'true') return authMiddleware(req, res, next);
+  next();
+}, async (req, res, next) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(maxLimit, Math.max(1, parseInt(req.query.limit) || defaultLimit));
     const category = req.query.category;
     const location = req.query.location;
     const sort = req.query.sort || 'createdAt_desc';
-    const myProducts = req.query.my === 'true' && req.headers.authorization;
+    const myProducts = req.query.my === 'true';
+    const search = (req.query.q || req.query.search || '').trim();
 
     const where = {};
-    if (myProducts && req.headers.authorization) {
-      const jwt = require('jsonwebtoken');
-      try {
-        const decoded = jwt.verify(req.headers.authorization.replace('Bearer ', ''), req.app.get('jwtSecret'));
-        where.farmerId = decoded.userId;
-      } catch (_) {}
+    if (myProducts && req.user) {
+      where.farmerId = req.user.id;
     }
     if (!where.farmerId) where.isActive = true;
     if (category) {
@@ -32,17 +32,31 @@ router.get('/', async (req, res, next) => {
       if (cat) where.categoryId = cat.id;
     }
     if (location) where.location = { contains: location };
+    if (search) {
+      where.OR = [
+        { name: { contains: search } },
+        { description: { contains: search } },
+      ];
+    }
 
     const [list, total] = await Promise.all([
       prisma.product.findMany({
         where,
-        include: { category: true, farmer: { select: { id: true, firstName: true, lastName: true, location: true } } },
-        orderBy: sort === 'price_asc' ? { price: 'asc' } : sort === 'price_desc' ? { price: 'desc' } : { createdAt: 'desc' },
+        include: { 
+          category: true, 
+          farmer: { select: { id: true, firstName: true, lastName: true, location: true } },
+          variants: true
+        },
+        orderBy: [
+          { stock: 'desc' }, // items with 0 stock will be at bottom
+          sort === 'price_asc' ? { price: 'asc' } : sort === 'price_desc' ? { price: 'desc' } : { createdAt: 'desc' }
+        ],
         skip: (page - 1) * limit,
         take: limit,
       }),
       prisma.product.count({ where }),
     ]);
+
 
     res.json({
       success: true,
@@ -74,10 +88,15 @@ router.get('/:id', async (req, res, next) => {
   try {
     const product = await prisma.product.findUnique({
       where: { id: req.params.id },
-      include: { category: true, farmer: { select: { id: true, firstName: true, lastName: true, location: true } } },
+      include: { 
+        category: true, 
+        farmer: { select: { id: true, firstName: true, lastName: true, location: true } },
+        variants: true
+      },
     });
     if (!product) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Product not found', details: [] } });
     res.json({ success: true, data: product });
+
   } catch (e) {
     next(e);
   }
@@ -85,7 +104,7 @@ router.get('/:id', async (req, res, next) => {
 
 router.post('/', authMiddleware, requireRole('farmer', 'admin'), async (req, res, next) => {
   try {
-    const { name, description, categoryId, price, unit, stock, location, imageUrl } = req.body;
+    const { name, description, categoryId, price, unit, stock, location, imageUrl, variants } = req.body;
     if (!name || !categoryId || price == null || !unit) {
       return res.status(400).json({
         success: false,
@@ -103,15 +122,33 @@ router.post('/', authMiddleware, requireRole('farmer', 'admin'), async (req, res
         stock: Math.max(0, parseInt(stock) || 0),
         location: location || null,
         imageUrl: imageUrl || null,
+        variants: variants && variants.length > 0 ? {
+          create: variants.map(v => ({
+            unit: v.unit,
+            price: parseFloat(v.price),
+            stock: parseInt(v.stock) || 0
+          }))
+        } : undefined
       },
-      include: { category: true },
+      include: { category: true, variants: true },
     });
     await prisma.priceHistory.create({ data: { productId: product.id, price: product.price } });
+    
+    // Audit Log
+    await logAction({
+      userId: req.user.id,
+      action: 'CREATE_PRODUCT',
+      resource: `Product:${product.id}`,
+      details: { name: product.name, price: product.price },
+      ipAddress: req.ip,
+    });
+
     res.status(201).json({ success: true, data: product });
   } catch (e) {
     next(e);
   }
 });
+
 
 router.patch('/:id', authMiddleware, requireRole('farmer', 'admin'), async (req, res, next) => {
   try {
@@ -139,6 +176,16 @@ router.patch('/:id', authMiddleware, requireRole('farmer', 'admin'), async (req,
     if (price != null && price !== product.price) {
       await prisma.priceHistory.create({ data: { productId: updated.id, price: updated.price } });
     }
+
+    // Audit Log
+    await logAction({
+      userId: req.user.id,
+      action: 'UPDATE_PRODUCT',
+      resource: `Product:${updated.id}`,
+      details: { name: updated.name, changes: req.body },
+      ipAddress: req.ip,
+    });
+
     res.json({ success: true, data: updated });
   } catch (e) {
     next(e);
@@ -153,6 +200,16 @@ router.delete('/:id', authMiddleware, requireRole('farmer', 'admin'), async (req
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Not your product', details: [] } });
     }
     await prisma.product.delete({ where: { id: req.params.id } });
+
+    // Audit Log
+    await logAction({
+      userId: req.user.id,
+      action: 'DELETE_PRODUCT',
+      resource: `Product:${req.params.id}`,
+      details: { name: product.name },
+      ipAddress: req.ip,
+    });
+
     res.status(204).send();
   } catch (e) {
     next(e);

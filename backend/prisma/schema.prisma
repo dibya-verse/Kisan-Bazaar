@@ -11,7 +11,7 @@ model User {
   id        String   @id @default(cuid())
   email     String   @unique
   password  String
-  role      String   // farmer | consumer | admin
+  role      String   // farmer | consumer | admin | delivery
   firstName String
   lastName  String
   phone     String?
@@ -25,6 +25,45 @@ model User {
   cart       Cart?
   sentMessages     Message[] @relation("SentMessages")
   receivedMessages Message[] @relation("ReceivedMessages")
+  addresses        Address[]
+  paymentMethods   PaymentMethod[]
+}
+
+model Address {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label       String   @default("Home") // Home, Work, etc.
+  fullName    String
+  phoneNumber String
+  addressLine String
+  city        String
+  state       String
+  pincode     String
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  shippingOrders Order[]
+
+  @@index([userId])
+}
+
+model PaymentMethod {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        String   // card | upi
+  provider    String?  // GPay, PhonePe, Visa, etc.
+  last4       String?  // for cards
+  upiId       String?  // for upi
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  ordersPayment Order[]
+
+  @@index([userId])
 }
 
 model Category {
@@ -46,8 +85,8 @@ model Product {
   category    Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   farmerId    String
   farmer      User     @relation(fields: [farmerId], references: [id], onDelete: Cascade)
-  price       Float
-  unit        String   // kg, bunch, piece, dozen, etc.
+  price       Float    // default base price
+  unit        String   // default base unit
   stock       Int      @default(0)
   location    String?
   imageUrl    String?
@@ -59,6 +98,24 @@ model Product {
   cartItems   CartItem[]
   reviews     Review[]
   priceHistory PriceHistory[]
+  variants     ProductVariant[]
+}
+
+model ProductVariant {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  unit      String   // e.g. 500gm, 1kg, 5kg
+  price     Float
+  stock     Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([productId])
 }
 
 model PriceHistory {
@@ -70,6 +127,7 @@ model PriceHistory {
 
   @@index([productId, recordedAt])
 }
+
 
 model Cart {
   id         String   @id @default(cuid())
@@ -83,17 +141,20 @@ model Cart {
 }
 
 model CartItem {
-  id        String  @id @default(cuid())
+  id        String   @id @default(cuid())
   cartId    String
-  cart      Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
   productId String
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  quantity  Int     @default(1)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id])
+  quantity  Int      @default(1)
   createdAt DateTime @default(now())
 
-  @@unique([cartId, productId])
+  @@unique([cartId, productId, variantId])
   @@index([cartId])
 }
+
 
 model Coupon {
   id             String    @id @default(cuid())
@@ -121,6 +182,15 @@ model Order {
   discountAmount   Float    @default(0)
   appliedCouponId  String?
   appliedCoupon    Coupon?  @relation(fields: [appliedCouponId], references: [id])
+  shippingAddressId String?
+  shippingAddress   Address? @relation(fields: [shippingAddressId], references: [id])
+  paymentMethodId   String?
+  paymentMethod     PaymentMethod? @relation(fields: [paymentMethodId], references: [id])
+  otp              String?  // for delivery verification
+  otpExpiresAt     DateTime?
+  dispatchDate     DateTime?
+  deliveryDate     DateTime?
+  proofOfDeliveryUrl String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -133,12 +203,15 @@ model OrderItem {
   order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   productId String
   product   Product @relation(fields: [productId], references: [id])
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id])
   quantity  Int
   price     Float   // price at order time
   createdAt DateTime @default(now())
 
   @@index([orderId])
 }
+
 
 model Review {
   id        String   @id @default(cuid())
@@ -167,3 +240,17 @@ model Message {
 
   @@index([senderId, receiverId])
 }
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  resource  String?
+  details   String?  // JSON stringified
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([action])
+}
+
