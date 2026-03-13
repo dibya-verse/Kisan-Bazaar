@@ -2,6 +2,8 @@ import { api, getImageSrc } from '../api.js';
 import { showModal, showToast } from '../modal.js';
 import { navigateTo } from '../router.js';
 import { icons } from '../utils/icons.js';
+import { requireAuth } from '../hooks/session.js';
+import { runSafe } from '../hooks/asyncAction.js';
 
 let orderStatusFilter = '';
 
@@ -119,13 +121,18 @@ function showOrderDetailModal(orderId, container) {
       </div>
 
       <div class="grid grid-cols-2 gap-3 pt-4">
-        ${['dispatched', 'delivered'].includes(order.status) ? `<button class="download-inv col-span-2 bg-gray-900 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-black transition-all">Download Invoice</button>` : ''}
+        ${['accepted', 'dispatched', 'delivered'].includes(order.status) ? `<button type="button" class="download-inv col-span-2 bg-gray-900 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-black transition-all">Download Invoice</button>` : ''}
+        ${['dispatched', 'delivered'].includes(order.status) ? `<button type="button" class="return-btn col-span-2 bg-white border-2 border-amber-100 text-amber-700 py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-amber-50 transition-all">Request Return</button>` : ''}
         <button class="reorder-btn bg-white border-2 border-gray-100 text-gray-900 py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:border-gray-200 transition-all">Reorder Basket</button>
         ${order.status === 'pending' ? `<button class="cancel-btn bg-white border-2 border-red-50 text-red-500 py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-red-50 transition-all">Cancel Order</button>` : ''}
       </div>
     `;
 
     content.querySelector('.download-inv')?.addEventListener('click', () => api.orders.downloadInvoice(order.id));
+    content.querySelector('.return-btn')?.addEventListener('click', () => {
+      close();
+      requestReturn(container, order);
+    });
     content.querySelector('.reorder-btn').addEventListener('click', () => reorder(container, order));
     content.querySelector('.cancel-btn')?.addEventListener('click', () => { close(); cancelOrder(container, order.id); });
   }).catch(() => {
@@ -134,8 +141,44 @@ function showOrderDetailModal(orderId, container) {
   });
 }
 
+function requestReturn(container, order) {
+  const firstItem = order.items?.[0];
+  showModal({
+    title: 'Request Return',
+    body: `
+      <div class="space-y-4">
+        <p class="text-xs font-bold text-gray-600">Order #${String(order.id).slice(-6).toUpperCase()}</p>
+        <label class="block text-[10px] font-black text-gray-400 uppercase tracking-widest">Reason</label>
+        <select id="return-reason" class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none">
+          <option value="Damaged item">Damaged item</option>
+          <option value="Wrong item delivered">Wrong item delivered</option>
+          <option value="Quality issue">Quality issue</option>
+          <option value="Missing item">Missing item</option>
+          <option value="Other">Other</option>
+        </select>
+        <label class="block text-[10px] font-black text-gray-400 uppercase tracking-widest">Details (optional)</label>
+        <textarea id="return-details" class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none" rows="4" placeholder="Add more context for faster resolution"></textarea>
+      </div>
+    `,
+    confirmText: 'Submit Return',
+    onConfirm: async () => {
+      const reason = document.getElementById('return-reason')?.value || 'Other';
+      const details = document.getElementById('return-details')?.value || '';
+      const created = await runSafe(() => api.returns.create({
+        orderId: order.id,
+        orderItemId: firstItem?.id,
+        reason,
+        details,
+      }));
+      if (!created) return;
+      showToast('Return request submitted');
+      await loadOrders(container);
+    },
+  });
+}
+
 async function loadOrders(container) {
-  const user = api.getStoredUser();
+  const user = requireAuth({ fallbackPath: '#/login' });
   if (!user) {
     container.querySelector('#auth-required').classList.remove('hidden');
     container.querySelector('#orders-list').classList.add('hidden');
@@ -193,7 +236,7 @@ async function loadOrders(container) {
         </div>
         <div class="flex gap-2">
            <button class="flex-1 bg-gray-50 text-gray-900 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-gray-900 hover:text-white transition-all view-btn">View Inside</button>
-           ${['dispatched', 'delivered'].includes(order.status) ? `<button class="p-3 bg-gray-50 text-gray-500 rounded-xl hover:bg-green-600 hover:text-white transition-all inv-btn" title="Invoice">${icons.document || '📄'}</button>` : ''}
+           ${['accepted', 'dispatched', 'delivered'].includes(order.status) ? `<button type="button" class="p-3 bg-gray-50 text-gray-500 rounded-xl hover:bg-green-600 hover:text-white transition-all inv-btn" title="Invoice">${icons.document || '📄'}</button>` : ''}
         </div>
       `;
       card.querySelector('.view-btn').addEventListener('click', () => showOrderDetailModal(order.id, container));
@@ -207,14 +250,17 @@ async function loadOrders(container) {
 }
 
 async function reorder(container, order) {
-  try {
+  const result = await runSafe(async () => {
     for (const item of order.items) {
       if (item.product?.id) await api.cart.addItem(item.product.id, item.quantity, item.variantId || null);
     }
+    return true;
+  }, {
+    errorMessage: 'Reorder failed',
+  });
+  if (result) {
     showToast('Basket added to cart');
     navigateTo('#/cart');
-  } catch (e) {
-    showToast('Reorder failed', 'error');
   }
 }
 
@@ -225,12 +271,10 @@ function cancelOrder(container, id) {
     confirmText: 'Confirm Cancel',
     danger: true,
     onConfirm: async () => {
-      try {
-        await api.orders.updateStatus(id, 'cancelled');
+      const updated = await runSafe(() => api.orders.updateStatus(id, 'cancelled'));
+      if (updated) {
         showToast('Order Cancelled');
         loadOrders(container);
-      } catch (e) {
-        showToast(e.message, 'error');
       }
     }
   });
@@ -260,11 +304,13 @@ export function renderOrders(container) {
            </div>
         </header>
 
-        <div id="auth-required" class="hidden text-center py-32 bg-white rounded-[3rem] border border-gray-100 flex flex-col items-center">
+          <div id="auth-required" class="hidden text-center py-32 bg-white rounded-[3rem] border border-gray-100">
+            <div class="flex flex-col items-center">
            <div class="w-20 h-20 bg-gray-50 text-gray-300 rounded-full flex items-center justify-center mb-6 text-3xl">🔒</div>
            <h3 class="text-2xl font-black text-gray-900">Private History</h3>
            <p class="text-gray-500 font-medium mb-8">Login to view your orders.</p>
-           <button class="bg-gray-900 text-white px-10 py-4 rounded-2xl font-black text-sm uppercase tracking-widest" onclick="window.location.hash='#/login'">Sign In</button>
+           <button type="button" class="orders-nav-login bg-gray-900 text-white px-10 py-4 rounded-2xl font-black text-sm uppercase tracking-widest cursor-pointer border-none">Sign In</button>
+            </div>
         </div>
 
         <div id="orders-loading" class="text-center py-20 hidden">
@@ -273,17 +319,22 @@ export function renderOrders(container) {
 
         <div id="orders-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
 
-        <div id="orders-empty" class="hidden text-center py-32 bg-white rounded-[3rem] border border-dashed border-gray-200 flex flex-col items-center">
+          <div id="orders-empty" class="hidden text-center py-32 bg-white rounded-[3rem] border border-dashed border-gray-200">
+            <div class="flex flex-col items-center">
            <div class="w-20 h-20 bg-gray-50 text-gray-200 rounded-full flex items-center justify-center mb-6">${icons.cart}</div>
            <h3 class="text-2xl font-black text-gray-900">No orders here</h3>
            <p class="text-gray-400 font-bold text-xs uppercase tracking-widest mt-2">Time to fill up your basket with fresh produce!</p>
-           <button onclick="window.location.hash='#/browse'" class="bg-green-600 text-white mt-10 px-8 py-4 rounded-[1.5rem] font-black text-sm shadow-xl shadow-green-600/10 transition-all">Start Shopping</button>
+           <button type="button" class="orders-nav-browse bg-green-600 text-white mt-10 px-8 py-4 rounded-[1.5rem] font-black text-sm shadow-xl shadow-green-600/10 transition-all cursor-pointer border-none">Start Shopping</button>
+            </div>
         </div>
       </div>
     </div>
   `;
 
   loadOrders(container);
+
+  container.querySelector('.orders-nav-login')?.addEventListener('click', () => navigateTo('#/login'));
+  container.querySelector('.orders-nav-browse')?.addEventListener('click', () => navigateTo('#/browse'));
 
   container.querySelectorAll('.order-tab').forEach(btn => {
     btn.addEventListener('click', () => {

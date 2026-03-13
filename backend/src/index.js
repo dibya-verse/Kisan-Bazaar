@@ -19,6 +19,8 @@ const ordersRoutes = require('./routes/orders');
 const reviewsRoutes = require('./routes/reviews');
 const messagesRoutes = require('./routes/messages');
 const profileRoutes = require('./routes/profile');
+const dashboardRoutes = require('./routes/dashboard');
+const returnsRoutes = require('./routes/returns');
 
 const app = express();
 
@@ -36,6 +38,16 @@ const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
   handler: rateLimitJson('Too many login attempts'),
+});
+const otpSendLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 5,
+  handler: rateLimitJson('Too many OTP requests, try again later'),
+});
+const otpVerifyLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 10,
+  handler: rateLimitJson('Too many OTP verification attempts, try again later'),
 });
 const apiLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
@@ -56,6 +68,9 @@ app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpec, {
 app.get('/api-docs.json', (req, res) => res.json(openApiSpec));
 
 app.use('/api/v1', apiLimiter);
+app.use('/api/v1/auth/send-otp', otpSendLimiter);
+app.use('/api/v1/auth/verify-otp', otpVerifyLimiter);
+app.use('/api/v1/auth/login-otp', otpVerifyLimiter);
 app.use('/api/v1/auth', authLimiter, authRoutes);
 app.use('/api/v1/upload', uploadRoutes);
 app.use('/api/v1/categories', categoriesRoutes);
@@ -66,6 +81,8 @@ app.use('/api/v1/orders', ordersRoutes);
 app.use('/api/v1/reviews', reviewsRoutes);
 app.use('/api/v1/messages', messagesRoutes);
 app.use('/api/v1/profile', profileRoutes);
+app.use('/api/v1/dashboard', dashboardRoutes);
+app.use('/api/v1/returns', returnsRoutes);
 
 app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) {

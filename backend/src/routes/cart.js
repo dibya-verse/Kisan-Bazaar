@@ -1,11 +1,11 @@
 const express = require('express');
 const { authMiddleware } = require('../middleware/auth');
 const { prisma } = require('../lib/prisma');
+const { asyncHandler, notFound, validationError } = require('../utils/http');
 
 const router = express.Router();
 
-router.get('/', authMiddleware, async (req, res, next) => {
-  try {
+router.get('/', authMiddleware, asyncHandler(async (req, res) => {
     let cart = await prisma.cart.findUnique({
       where: { userId: req.user.id },
       include: {
@@ -21,14 +21,58 @@ router.get('/', authMiddleware, async (req, res, next) => {
       });
     }
 
-    res.json({ success: true, data: cart });
-  } catch (e) {
-    next(e);
-  }
-});
+    // --- Billing Logic ---
+    let mrpTotal = 0;
+    let itemTotal = 0;
+    
+    cart.items.forEach(item => {
+      const price = item.variant ? item.variant.price : item.product.price;
+      const mrp = item.variant ? (item.variant.mrp || item.variant.price) : (item.product.mrp || item.product.price);
+      mrpTotal += mrp * item.quantity;
+      itemTotal += price * item.quantity;
+    });
 
-router.patch('/', authMiddleware, async (req, res, next) => {
-  try {
+    const productDiscount = mrpTotal - itemTotal;
+    const handlingCharge = cart.items.length > 0 ? 5 : 0;
+    const deliveryCharge = (itemTotal > 0 && itemTotal < 500) ? 15 : 0;
+    
+    let couponDiscount = 0;
+    if (cart.couponCode) {
+      const coupon = await prisma.coupon.findUnique({
+        where: { code: cart.couponCode.toUpperCase(), isActive: true }
+      });
+      if (coupon) {
+        const now = new Date();
+        if (now >= coupon.validFrom && now <= coupon.validTo && (!coupon.minOrderAmount || itemTotal >= coupon.minOrderAmount)) {
+          if (coupon.type === 'percentage') {
+            couponDiscount = Math.min((itemTotal * coupon.value) / 100, itemTotal);
+          } else {
+            couponDiscount = Math.min(coupon.value, itemTotal);
+          }
+        }
+      }
+    }
+
+    const billTotal = itemTotal + handlingCharge + deliveryCharge - couponDiscount;
+
+    res.json({ 
+      success: true, 
+      data: {
+        ...cart,
+        billDetails: {
+          mrpTotal,
+          itemTotal,
+          productDiscount,
+          handlingCharge,
+          deliveryCharge,
+          couponDiscount: Math.round(couponDiscount * 100) / 100,
+          billTotal: Math.round(billTotal * 100) / 100
+        }
+      } 
+    });
+}));
+
+router.patch('/', authMiddleware, asyncHandler(async (req, res) => {
     const { couponCode } = req.body;
     let cart = await prisma.cart.findUnique({ where: { userId: req.user.id } });
     if (!cart) {
@@ -41,40 +85,38 @@ router.patch('/', authMiddleware, async (req, res, next) => {
       });
     }
     res.json({ success: true, data: cart });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
-router.post('/items', authMiddleware, async (req, res, next) => {
-  try {
+router.post('/items', authMiddleware, asyncHandler(async (req, res) => {
     const { productId, variantId, quantity = 1 } = req.body;
     if (!productId) {
-      return res.status(400).json({
-        success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'productId required', details: [] },
-      });
+      return validationError(res, 'productId required');
     }
     let cart = await prisma.cart.findUnique({ where: { userId: req.user.id } });
     if (!cart) cart = await prisma.cart.create({ data: { userId: req.user.id } });
 
     const product = await prisma.product.findUnique({ where: { id: productId }, include: { variants: true } });
     if (!product || !product.isActive) {
-      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Product not found', details: [] } });
+      return notFound(res, 'Product not found');
     }
     
     if (variantId) {
       const variant = product.variants.find(v => v.id === variantId);
       if (!variant || !variant.isActive) {
-        return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Variant not found', details: [] } });
+        return notFound(res, 'Variant not found');
       }
     }
 
     const qty = Math.max(1, parseInt(quantity) || 1);
 
-    const existing = await prisma.cartItem.findUnique({
-      where: { cartId_productId_variantId: { cartId: cart.id, productId, variantId: variantId || null } },
+    const existing = await prisma.cartItem.findFirst({
+      where: {
+        cartId: cart.id,
+        productId,
+        variantId: variantId || null,
+      },
     });
+
     if (existing) {
       const updated = await prisma.cartItem.update({
         where: { id: existing.id },
@@ -83,23 +125,24 @@ router.post('/items', authMiddleware, async (req, res, next) => {
       });
       return res.json({ success: true, data: updated });
     }
+
     const item = await prisma.cartItem.create({
-      data: { cartId: cart.id, productId, variantId: variantId || null, quantity: qty },
+      data: {
+        cartId: cart.id,
+        productId,
+        variantId: variantId || null,
+        quantity: qty,
+      },
       include: { product: { include: { category: true, variants: true } }, variant: true },
     });
     res.status(201).json({ success: true, data: item });
+}));
 
-  } catch (e) {
-    next(e);
-  }
-});
-
-router.patch('/items/:id', authMiddleware, async (req, res, next) => {
-  try {
+router.patch('/items/:id', authMiddleware, asyncHandler(async (req, res) => {
     const cart = await prisma.cart.findUnique({ where: { userId: req.user.id } });
-    if (!cart) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Cart not found', details: [] } });
+    if (!cart) return notFound(res, 'Cart not found');
     const item = await prisma.cartItem.findFirst({ where: { id: req.params.id, cartId: cart.id } });
-    if (!item) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Cart item not found', details: [] } });
+    if (!item) return notFound(res, 'Cart item not found');
     const quantity = parseInt(req.body.quantity);
     if (quantity < 1) {
       await prisma.cartItem.delete({ where: { id: item.id } });
@@ -111,22 +154,15 @@ router.patch('/items/:id', authMiddleware, async (req, res, next) => {
       include: { product: { include: { category: true } } },
     });
     res.json({ success: true, data: updated });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
-router.delete('/items/:id', authMiddleware, async (req, res, next) => {
-  try {
+router.delete('/items/:id', authMiddleware, asyncHandler(async (req, res) => {
     const cart = await prisma.cart.findUnique({ where: { userId: req.user.id } });
-    if (!cart) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Cart not found', details: [] } });
+    if (!cart) return notFound(res, 'Cart not found');
     const item = await prisma.cartItem.findFirst({ where: { id: req.params.id, cartId: cart.id } });
-    if (!item) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Cart item not found', details: [] } });
+    if (!item) return notFound(res, 'Cart item not found');
     await prisma.cartItem.delete({ where: { id: item.id } });
     res.status(204).send();
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
 module.exports = router;

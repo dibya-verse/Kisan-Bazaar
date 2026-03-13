@@ -1,3 +1,5 @@
+import { icons } from './utils/icons.js';
+
 export function showModal(options) {
   const { title, body, onConfirm, onCancel, confirmText = 'Confirm', cancelText = 'Cancel', danger = false } = options;
   const overlay = document.createElement('div');

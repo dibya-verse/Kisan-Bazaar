@@ -82,10 +82,14 @@ export const api = {
 api.auth = {
   register: (body) => api.post('/auth/register', body),
   login: (body) => api.post('/auth/login', body),
+  loginOtp: (email, otp) => api.post('/auth/login-otp', { email, otp }),
+  checkUser: (email) => api.post('/auth/check-user', { email }),
   me: () => api.get('/auth/me'),
   forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
   resetPassword: (body) => api.post('/auth/reset-password', body),
   changePassword: (body) => api.post('/auth/change-password', body),
+  sendOtp: (email) => api.post('/auth/send-otp', { email }),
+  verifyOtp: (email, otp) => api.post('/auth/verify-otp', { email, otp }),
 };
 
 
@@ -149,7 +153,13 @@ api.orders = {
   },
   get: (id) => api.get('/orders/' + id),
   create: (body) => api.post('/orders', body),
+  slots: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return api.get('/orders/slots' + (q ? '?' + q : ''));
+  },
   updateStatus: (id, status) => api.patch('/orders/' + id, { status }),
+  assignDelivery: (id, body) => api.post('/orders/' + id + '/assign', body),
+  updateAssignment: (id, body) => api.patch('/orders/' + id + '/assignment', body),
   verifyOtp: (id, otp, proofOfDeliveryUrl) => api.post('/orders/' + id + '/verify-otp', { otp, proofOfDeliveryUrl }),
   downloadInvoice: async (id) => {
     const res = await fetch(`${API_BASE}/orders/${id}/invoice`, {
@@ -167,6 +177,15 @@ api.orders = {
     window.URL.revokeObjectURL(url);
     if (a.parentNode) a.parentNode.removeChild(a);
   },
+};
+
+api.returns = {
+  list: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return api.get('/returns' + (q ? '?' + q : ''));
+  },
+  create: (body) => api.post('/returns', body),
+  updateStatus: (id, status) => api.patch('/returns/' + id, { status }),
 };
 
 api.reviews = {
@@ -197,4 +216,9 @@ api.profile = {
     add: (body) => api.post('/profile/payments', body),
     remove: (id) => api.delete('/profile/payments/' + id),
   },
+};
+
+api.dashboard = {
+  adminStats: () => api.get('/dashboard/admin/stats'),
+  farmerStats: () => api.get('/dashboard/farmer/stats'),
 };

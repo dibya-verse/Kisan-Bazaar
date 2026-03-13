@@ -1,11 +1,14 @@
 import { api } from '../api.js';
 import { icons } from '../utils/icons.js';
-import { showToast, showModal } from '../modal.js';
+import { showToast } from '../modal.js';
 import { navigateTo } from '../router.js';
+import { openPodVerificationModal } from './delivery/podModal.js';
+import { requireAuth } from '../hooks/session.js';
+import { runSafe } from '../hooks/asyncAction.js';
 
 export function renderDeliveryPortal(container, ctx) {
-  const user = api.getStoredUser();
-  if (!user || (user.role !== 'delivery' && user.role !== 'admin')) {
+  const user = requireAuth({ roles: ['delivery', 'admin'] });
+  if (!user) {
     container.innerHTML = `
       <div class="p-12 text-center">
         <h2 class="text-2xl font-black text-gray-900">Access Denied</h2>
@@ -60,25 +63,33 @@ export function renderDeliveryPortal(container, ctx) {
 
   async function loadDeliveries() {
     const list = container.querySelector('#deliveries-list');
-    try {
-      const { data } = await api.orders.list({ status: 'dispatched' });
-      if (data.length === 0) {
-        list.innerHTML = `
-          <div class="col-span-full py-32 text-center bg-white border-2 border-dashed border-gray-100 rounded-[3rem]">
-            <h3 class="text-xl font-black text-gray-900">No pending deliveries</h3>
-            <p class="text-gray-400 mt-2 font-bold uppercase text-[10px] tracking-widest">All orders have been fulfilled.</p>
-          </div>
-        `;
-        return;
-      }
+    const data = await runSafe(async () => {
+      const { data } = await api.orders.list({ limit: 50 });
+      return data || [];
+    }, { errorMessage: 'Load failure' });
 
-      list.innerHTML = '';
-      data.forEach(order => {
-        const div = document.createElement('div');
-        div.className = 'delivery-card bg-white rounded-[2.5rem] p-8 border border-gray-100 shadow-sm overflow-hidden relative fade-in';
-        div.innerHTML = `
+    if (!data) return;
+
+    const actionable = data.filter((order) => ['accepted', 'dispatched'].includes(order.status));
+    if (actionable.length === 0) {
+      list.innerHTML = `
+        <div class="col-span-full py-32 text-center bg-white border-2 border-dashed border-gray-100 rounded-[3rem]">
+          <h3 class="text-xl font-black text-gray-900">No pending deliveries</h3>
+          <p class="text-gray-400 mt-2 font-bold uppercase text-[10px] tracking-widest">All orders have been fulfilled.</p>
+        </div>
+      `;
+      return;
+    }
+
+    list.innerHTML = '';
+    actionable.forEach(order => {
+      const assignmentStatus = order.assignment?.status || (order.assignment ? 'assigned' : 'unassigned');
+      const statusLabel = assignmentStatus.replaceAll('_', ' ');
+      const div = document.createElement('div');
+      div.className = 'delivery-card bg-white rounded-[2.5rem] p-8 border border-gray-100 shadow-sm overflow-hidden relative fade-in';
+      div.innerHTML = `
           <div class="absolute top-0 right-0 p-6">
-             <span class="bg-indigo-50 text-indigo-600 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border border-indigo-100/50">In Transit</span>
+             <span class="bg-indigo-50 text-indigo-600 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border border-indigo-100/50">${statusLabel}</span>
           </div>
           <div class="mb-8">
             <p class="text-[10px] font-black text-gray-300 uppercase tracking-[0.2em] mb-1">Route Identifier</p>
@@ -102,125 +113,50 @@ export function renderDeliveryPortal(container, ctx) {
             </div>
           </div>
 
-          <button class="verify-btn w-full bg-gray-900 text-white py-5 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-gray-900/10 hover:bg-black transition-all flex items-center justify-center gap-3" data-id="${order.id}">
-             Verify Completion
-          </button>
+          <div class="space-y-2">
+            <button type="button" class="verify-btn primary-action w-full ${assignmentStatus === 'unassigned' ? 'bg-gray-200 text-gray-500 cursor-not-allowed' : 'bg-gray-900 text-white hover:bg-black'} py-5 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-gray-900/10 transition-all flex items-center justify-center gap-3" data-id="${order.id}" data-status="${assignmentStatus}" ${assignmentStatus === 'unassigned' ? 'disabled' : ''}>
+              ${assignmentStatus === 'unassigned' ? 'Awaiting Assignment' : assignmentStatus === 'assigned' ? 'Accept Assignment' : assignmentStatus === 'accepted' ? 'Mark Picked Up' : 'Verify Completion'}
+            </button>
+            ${assignmentStatus !== 'out_for_delivery' && assignmentStatus !== 'delivered' && assignmentStatus !== 'unassigned' ? `<button type="button" class="secondary-action w-full bg-gray-50 text-gray-700 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-gray-100 transition-all border-none cursor-pointer" data-id="${order.id}">Mark Out For Delivery</button>` : ''}
+          </div>
         `;
 
-        div.querySelector('.verify-btn').addEventListener('click', () => {
-          showVerifyModal(order);
-        });
-
-        list.appendChild(div);
+      div.querySelector('.primary-action')?.addEventListener('click', async () => {
+        const status = assignmentStatus;
+        if (status === 'assigned') {
+          const ok = await runSafe(async () => {
+            await api.orders.updateAssignment(order.id, { status: 'accepted' });
+            return true;
+          }, { errorMessage: 'Action failed' });
+          if (!ok) return;
+          showToast('Assignment accepted');
+          await loadDeliveries();
+          return;
+        }
+        if (status === 'accepted') {
+          const ok = await runSafe(async () => {
+            await api.orders.updateAssignment(order.id, { status: 'picked_up' });
+            return true;
+          }, { errorMessage: 'Action failed' });
+          if (!ok) return;
+          showToast('Marked as picked up');
+          await loadDeliveries();
+          return;
+        }
+        openPodVerificationModal(order, loadDeliveries);
       });
-    } catch (e) {
-      showToast('Load failure', 'error');
-    }
-  }
 
-  function showVerifyModal(order) {
-    const modal = document.createElement('div');
-    modal.className = 'fixed inset-0 z-[300] bg-gray-900/40 backdrop-blur-xl flex items-center justify-center p-6 fade-in';
-    modal.innerHTML = `
-      <div class="bg-white rounded-[3rem] max-w-sm w-full max-h-[90vh] shadow-2xl scale-in relative overflow-hidden flex flex-col">
-        <button class="absolute top-6 right-6 z-20 p-2 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors close-modal">${icons.x}</button>
-        <div class="p-10 overflow-y-auto">
-          <h3 class="text-2xl font-black text-gray-900 tracking-tight mb-2">Confirm Delivery</h3>
-          <p class="text-gray-400 font-bold text-[10px] uppercase tracking-widest mb-8">Enter the 6-digit OTP from the customer.</p>
-          
-          <div class="relative mb-6">
-            <input type="text" id="otp-input" maxlength="6" class="w-full text-center text-3xl font-black tracking-[0.5em] py-4 bg-gray-50 border-2 border-gray-100 rounded-2xl focus:border-green-600 outline-none transition-all" placeholder="••••••"/>
-          </div>
+      div.querySelector('.secondary-action')?.addEventListener('click', async () => {
+        const ok = await runSafe(async () => {
+          await api.orders.updateAssignment(order.id, { status: 'out_for_delivery' });
+          return true;
+        }, { errorMessage: 'Action failed' });
+        if (!ok) return;
+        showToast('Status updated');
+        await loadDeliveries();
+      });
 
-          <button id="confirm-otp" class="w-full bg-green-600 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl hover:bg-green-700 transition-all">Complete Fulfillment</button>
-          <button id="cancel-otp" class="mt-4 text-gray-400 font-black text-[10px] uppercase tracking-widest hover:text-gray-900 transition-all border-none bg-transparent cursor-pointer">Go Back</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(modal);
-    
-    const close = () => modal.remove();
-    modal.querySelector('.close-modal').addEventListener('click', close);
-    modal.querySelector('#cancel-otp').addEventListener('click', close);
-
-    const otpInput = modal.querySelector('#otp-input');
-    const confirmBtn = modal.querySelector('#confirm-otp');
-    const stepLabel = modal.querySelector('p.text-gray-400');
-    const headerTitle = modal.querySelector('h3');
-
-    // Hide OTP fields initially
-    otpInput.parentElement.classList.add('hidden');
-    confirmBtn.classList.add('hidden');
-
-    // Create Photo Upload Area
-    const uploadArea = document.createElement('div');
-    uploadArea.className = 'mb-6 p-10 border-4 border-dashed border-gray-100 rounded-[2.5rem] flex flex-col items-center justify-center cursor-pointer hover:border-green-600 hover:bg-green-50/30 transition-all group scale-in';
-    uploadArea.innerHTML = `
-      <div class="w-16 h-16 bg-gray-50 text-gray-300 rounded-3xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-        <span class="w-8 h-8">${icons.camera || '📸'}</span>
-      </div>
-      <p class="text-xs font-black text-gray-400 uppercase tracking-widest group-hover:text-green-600">Snap PoD Photo</p>
-      <input type="file" accept="image/*" class="hidden" capture="environment" id="pod-upload-input"/>
-    `;
-    modal.querySelector('.p-10').insertBefore(uploadArea, otpInput.parentElement);
-
-    let podUrl = '';
-
-    uploadArea.onclick = () => uploadArea.querySelector('input').click();
-
-    uploadArea.querySelector('input').onchange = async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-
-      uploadArea.innerHTML = `
-        <div class="w-12 h-12 border-4 border-gray-200 border-t-green-600 rounded-full animate-spin"></div>
-        <p class="text-[10px] font-black text-green-600 uppercase tracking-widest mt-4">Processing Proof...</p>
-      `;
-
-      try {
-        const res = await api.upload.image(file);
-        podUrl = res?.data?.url ?? res?.url;
-        
-        // Success Transition
-        uploadArea.innerHTML = `
-          <div class="w-16 h-16 bg-green-100 text-green-600 rounded-3xl flex items-center justify-center mb-4">
-            <span class="w-8 h-8">${icons.check || '✓'}</span>
-          </div>
-          <p class="text-xs font-black text-green-600 uppercase tracking-widest">Photo Captured</p>
-        `;
-        
-        // Show OTP step
-        otpInput.parentElement.classList.remove('hidden');
-        confirmBtn.classList.remove('hidden');
-        stepLabel.textContent = "Final Step: Enter Customer OTP";
-        headerTitle.textContent = "Verification Ready";
-        
-      } catch (err) {
-        showToast('Photo upload failed', 'error');
-        uploadArea.innerHTML = `
-           <p class="text-[10px] font-black text-red-500 uppercase">Retry Upload</p>
-        `;
-      }
-    };
-
-    confirmBtn.addEventListener('click', async () => {
-      const otp = otpInput.value;
-      if (otp.length !== 6) return showToast('Invalid OTP format', 'error');
-      if (!podUrl) return showToast('Proof of Delivery required', 'error');
-      
-      confirmBtn.disabled = true;
-      confirmBtn.innerHTML = `<span class="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>`;
-
-      try {
-        await api.orders.verifyOtp(order.id, otp, podUrl);
-        showToast('Fulfillment complete!');
-        modal.remove();
-        loadDeliveries();
-      } catch (err) {
-        confirmBtn.disabled = false;
-        confirmBtn.textContent = "Complete Fulfillment";
-        showToast(err.message, 'error');
-      }
+      list.appendChild(div);
     });
   }
 

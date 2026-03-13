@@ -35,7 +35,14 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:8080. All views are under hash routes: `#/` (home), `#/login`, `#/browse`, `#/cart`, `#/orders`, `#/farmer`, `#/add-product`. Vite proxies `/api` to the backend. To point at another API, set `VITE_API_URL` in `.env` and restart.
+Open http://localhost:8080. All views are under hash routes: `#/` (home), `#/login`, `#/browse`, `#/cart`, `#/orders`, `#/farmer`, `#/delivery`, `#/admin`, `#/profile`. Vite proxies `/api` to the backend. To point at another API, set `VITE_API_URL` in `.env` and restart.
+
+Current role routes:
+
+- Consumer: `#/browse`, `#/cart`, `#/orders`, `#/profile`
+- Farmer: `#/farmer`, `#/profile`
+- Delivery: `#/delivery`, `#/profile`
+- Admin: `#/admin`, `#/delivery`, `#/profile`
 
 ### Seed Users
 
@@ -68,9 +75,16 @@ Frontend uses `VITE_API_URL` (default `/api/v1`). With `npm run dev`, Vite proxi
 
 ## Project Structure
 
-- `backend/` — Express API, Prisma schema, routes (auth, products, cart, coupons, orders, reviews, messages)
-- `frontend/` — Single-page app: one `index.html`, hash routing (`#/`, `#/login`, `#/browse`, `#/cart`, `#/orders`, `#/farmer`, `#/add-product`), `js/main.js` (router + nav), `js/views/*.js` (landing, login, browse, cart, orders, farmer-dashboard, add-product), `js/api.js`, `js/modal.js`, `css/main.css`
+- `backend/` — Express API, Prisma schema, routes (auth, products, cart, coupons, orders, reviews, messages, dashboard, returns)
+- `backend/src/utils/http.js` — shared async route wrapper + standardized API error helpers
+- `frontend/` — Single-page app: one `index.html`, hash routing (`#/`, `#/login`, `#/browse`, `#/cart`, `#/orders`, `#/farmer`, `#/delivery`, `#/admin`, `#/profile`), `js/main.js` (router + nav), `js/views/*.js`, `js/api.js`, `js/modal.js`, `css/main.css`
+- `frontend/js/hooks/session.js` — shared auth/role guard helper
+- `frontend/js/hooks/asyncAction.js` — shared async action + toast error helper
 - `docker-compose.yml` — Backend + frontend containers
+
+## Refactor + Next Steps
+
+Engineering refactor summary and page/function roadmap is documented in [docs/REFACTOR_AND_NEXT_STEPS.md](docs/REFACTOR_AND_NEXT_STEPS.md).
 
 ## School Project
 

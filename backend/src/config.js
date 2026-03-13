@@ -8,7 +8,7 @@ if (isProduction && !jwtSecret) {
 }
 
 module.exports = {
-  port: parseInt(process.env.PORT || '3001', 10),
+  port: parseInt(process.env.PORT || '3000', 10),
   jwtSecret,
   frontendUrl: process.env.FRONTEND_URL || 'http://localhost:8080',
 };

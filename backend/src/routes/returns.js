@@ -1,0 +1,160 @@
+const express = require('express');
+const { authMiddleware, requireRole } = require('../middleware/auth');
+const { prisma } = require('../lib/prisma');
+const { asyncHandler, validationError, notFound, forbidden } = require('../utils/http');
+
+const router = express.Router();
+
+function getReturnsWhere(req) {
+  if (req.user.role === 'admin') {
+    return {};
+  }
+  if (req.user.role === 'farmer') {
+    return {
+      order: {
+        items: {
+          some: {
+            product: { farmerId: req.user.id },
+          },
+        },
+      },
+    };
+  }
+  return { userId: req.user.id };
+}
+
+router.get('/', authMiddleware, asyncHandler(async (req, res) => {
+  const status = req.query.status;
+  const where = getReturnsWhere(req);
+  if (status) where.status = status;
+
+  const returns = await prisma.returnRequest.findMany({
+    where,
+    include: {
+      user: { select: { id: true, firstName: true, lastName: true, phone: true } },
+      order: {
+        select: {
+          id: true,
+          status: true,
+          createdAt: true,
+          userId: true,
+        },
+      },
+      orderItem: {
+        select: {
+          id: true,
+          quantity: true,
+          price: true,
+          product: { select: { id: true, name: true, farmerId: true } },
+          variant: { select: { id: true, unit: true } },
+        },
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  res.json({ success: true, data: returns });
+}));
+
+router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (req, res) => {
+  const { orderId, orderItemId, reason, details } = req.body || {};
+  if (!orderId || !reason) {
+    return validationError(res, 'orderId and reason are required');
+  }
+
+  const order = await prisma.order.findFirst({
+    where: { id: orderId, userId: req.user.id },
+    include: { items: true },
+  });
+  if (!order) {
+    return notFound(res, 'Order not found');
+  }
+
+  if (!['delivered', 'dispatched'].includes(order.status)) {
+    return validationError(res, 'Returns can only be requested for dispatched or delivered orders');
+  }
+
+  if (orderItemId && !order.items.find((item) => item.id === orderItemId)) {
+    return validationError(res, 'orderItemId does not belong to this order');
+  }
+
+  const created = await prisma.returnRequest.create({
+    data: {
+      orderId,
+      orderItemId: orderItemId || null,
+      userId: req.user.id,
+      reason: String(reason).trim(),
+      details: details ? String(details).trim() : null,
+    },
+    include: {
+      order: { select: { id: true, status: true, createdAt: true } },
+      orderItem: {
+        select: {
+          id: true,
+          quantity: true,
+          price: true,
+          product: { select: { id: true, name: true } },
+          variant: { select: { id: true, unit: true } },
+        },
+      },
+    },
+  });
+
+  res.status(201).json({ success: true, data: created });
+}));
+
+router.patch('/:id', authMiddleware, requireRole('admin', 'farmer'), asyncHandler(async (req, res) => {
+  const { status } = req.body || {};
+  const allowed = ['approved', 'rejected', 'completed'];
+  if (!status || !allowed.includes(status)) {
+    return validationError(res, 'status must be one of: ' + allowed.join(', '));
+  }
+
+  const existing = await prisma.returnRequest.findUnique({
+    where: { id: req.params.id },
+    include: {
+      order: {
+        include: {
+          items: { include: { product: true } },
+        },
+      },
+      orderItem: { include: { product: true } },
+    },
+  });
+
+  if (!existing) {
+    return notFound(res, 'Return request not found');
+  }
+
+  if (req.user.role === 'farmer') {
+    const ownsItem = existing.order.items.some((item) => item.product.farmerId === req.user.id);
+    if (!ownsItem) {
+      return forbidden(res, 'You cannot update this return request');
+    }
+    if (status === 'completed') {
+      return forbidden(res, 'Only admin can mark a return as completed');
+    }
+  }
+
+  const updated = await prisma.returnRequest.update({
+    where: { id: req.params.id },
+    data: { status },
+    include: {
+      user: { select: { id: true, firstName: true, lastName: true, phone: true } },
+      order: { select: { id: true, status: true } },
+      orderItem: {
+        select: {
+          id: true,
+          quantity: true,
+          price: true,
+          product: { select: { id: true, name: true } },
+          variant: { select: { id: true, unit: true } },
+        },
+      },
+    },
+  });
+
+  res.json({ success: true, data: updated });
+}));
+
+module.exports = router;

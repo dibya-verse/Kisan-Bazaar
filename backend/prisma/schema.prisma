@@ -16,6 +16,16 @@ model User {
   lastName  String
   phone     String?
   location  String?
+  isVerified Boolean  @default(false)
+  otp        String?
+  otpExpiresAt DateTime?
+  
+  // Role-specific fields
+  farmName    String?
+  crops       String?  // comma-separated or JSON string for simple cases
+  vehicleType String?
+  licenseNo   String?
+  
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -27,6 +37,8 @@ model User {
   receivedMessages Message[] @relation("ReceivedMessages")
   addresses        Address[]
   paymentMethods   PaymentMethod[]
+  deliveryAssignments OrderAssignment[] @relation("DeliveryPartnerAssignments")
+  returnRequests      ReturnRequest[]
 }
 
 model Address {
@@ -37,9 +49,13 @@ model Address {
   fullName    String
   phoneNumber String
   addressLine String
+  houseNumber String?
+  floor       String?
   city        String
   state       String
   pincode     String
+  latitude    Float?
+  longitude   Float?
   isDefault   Boolean  @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -85,7 +101,8 @@ model Product {
   category    Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   farmerId    String
   farmer      User     @relation(fields: [farmerId], references: [id], onDelete: Cascade)
-  price       Float    // default base price
+  price       Float    // selling price
+  mrp         Float?   // maximum retail price for discount calculation
   unit        String   // default base unit
   stock       Int      @default(0)
   location    String?
@@ -106,7 +123,8 @@ model ProductVariant {
   productId String
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   unit      String   // e.g. 500gm, 1kg, 5kg
-  price     Float
+  price     Float    // selling price
+  mrp       Float?   // mrp for variants
   stock     Int      @default(0)
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
@@ -179,6 +197,9 @@ model Order {
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   status           String   // pending | accepted | dispatched | delivered | cancelled
   total            Float
+  mrpTotal         Float?   // sum of MRPs for discount calculation
+  handlingCharge   Float?   @default(0)
+  deliveryCharge   Float?   @default(0)
   discountAmount   Float    @default(0)
   appliedCouponId  String?
   appliedCoupon    Coupon?  @relation(fields: [appliedCouponId], references: [id])
@@ -191,10 +212,14 @@ model Order {
   dispatchDate     DateTime?
   deliveryDate     DateTime?
   proofOfDeliveryUrl String?
+  deliverySlotId     String?
+  deliverySlot       DeliverySlot? @relation(fields: [deliverySlotId], references: [id])
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   items OrderItem[]
+  assignment   OrderAssignment?
+  returnRequests ReturnRequest[]
 }
 
 model OrderItem {
@@ -209,7 +234,63 @@ model OrderItem {
   price     Float   // price at order time
   createdAt DateTime @default(now())
 
+  returnRequests ReturnRequest[]
+
   @@index([orderId])
+}
+
+model DeliverySlot {
+  id          String   @id @default(cuid())
+  label       String
+  startTime   String   // HH:mm
+  endTime     String   // HH:mm
+  slotDate    DateTime
+  maxOrders   Int      @default(30)
+  currentOrders Int    @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders      Order[]
+
+  @@index([slotDate])
+  @@index([isActive])
+}
+
+model OrderAssignment {
+  id                String   @id @default(cuid())
+  orderId           String   @unique
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  deliveryPartnerId String
+  deliveryPartner   User     @relation("DeliveryPartnerAssignments", fields: [deliveryPartnerId], references: [id], onDelete: Cascade)
+  status            String   @default("assigned") // assigned | accepted | picked_up | out_for_delivery | delivered | failed | cancelled
+  assignedAt        DateTime @default(now())
+  acceptedAt        DateTime?
+  pickedUpAt        DateTime?
+  deliveredAt       DateTime?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([deliveryPartnerId, status])
+}
+
+model ReturnRequest {
+  id           String   @id @default(cuid())
+  orderId      String
+  order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItemId  String?
+  orderItem    OrderItem? @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reason       String
+  details      String?
+  status       String   @default("requested") // requested | approved | rejected | completed
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([orderId])
+  @@index([userId, status])
 }
 
 

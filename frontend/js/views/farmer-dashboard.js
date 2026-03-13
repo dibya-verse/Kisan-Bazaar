@@ -2,30 +2,58 @@ import { api, getImageSrc } from '../api.js';
 import { showModal, showToast } from '../modal.js';
 import { navigateTo } from '../router.js';
 import { icons } from '../utils/icons.js';
+import { requireAuth } from '../hooks/session.js';
+import { runSafe } from '../hooks/asyncAction.js';
 
 let currentTab = 'overview';
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
+const CROP_SIZE = 400; // square side for product thumb
+
+/** Center-crops image to a square and returns a Blob (JPEG). */
+function cropImageToSquare(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const size = Math.min(img.width, img.height, CROP_SIZE);
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const sx = (img.width - size) / 2;
+      const sy = (img.height - size) / 2;
+      ctx.drawImage(img, sx, sy, size, size, 0, 0, size, size);
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('Crop failed'))),
+        'image/jpeg',
+        0.9
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Failed to load image'));
+    };
+    img.src = url;
+  });
+}
 
 async function init(container) {
-  if (!api.isLoggedIn()) {
+  const storedUser = requireAuth({ roles: ['farmer', 'admin'], fallbackPath: '#/' });
+  if (!storedUser) {
     container.querySelector('#auth-required')?.classList.remove('hidden');
     return;
   }
-  let user;
-  try {
-    const r = await api.auth.me();
-    user = r.data;
-  } catch (_) {
+
+  const userRes = await runSafe(() => api.auth.me(), {
+    errorMessage: 'Failed to verify account session',
+  });
+  if (!userRes?.data) {
     container.querySelector('#auth-required')?.classList.remove('hidden');
     return;
   }
-  if (user.role !== 'farmer' && user.role !== 'admin') {
-    container.querySelector('#auth-required')?.classList.remove('hidden');
-    const p = container.querySelector('#auth-required p');
-    if (p) p.textContent = 'Farmer account required.';
-    return;
-  }
+  const user = userRes.data;
 
   container.querySelector('#user-initial').textContent = (user.firstName || 'F')[0];
   container.querySelector('#user-name').textContent = (user.firstName || '') + ' ' + (user.lastName || '');
@@ -33,22 +61,30 @@ async function init(container) {
   container.querySelector('#greeting-date').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   container.querySelector('#dashboard-content').classList.remove('hidden');
 
-  const ordersRes = await api.orders.list({ limit: 50 });
+  const dataRes = await runSafe(() => Promise.all([
+    api.orders.list({ limit: 50 }),
+    api.dashboard.farmerStats(),
+    api.products.list({ my: 'true', limit: 50 })
+  ]), {
+    errorMessage: 'Failed to load dashboard data',
+  });
+  if (!dataRes) return;
+  const [ordersRes, statsRes, productsRes] = dataRes;
+
   const orders = ordersRes.data || [];
-  const pendingCount = orders.filter((o) => o.status === 'pending').length;
+  const stats = statsRes.data || {};
+  
   const badge = container.querySelector('#nav-orders-badge');
   if (badge) {
-    badge.textContent = pendingCount;
-    badge.classList.toggle('hidden', pendingCount === 0);
+    badge.textContent = stats.pendingOrders || 0;
+    badge.classList.toggle('invisible', (stats.pendingOrders || 0) === 0);
   }
   
-  const totalEarnings = orders.filter((o) => o.status === 'delivered').reduce((sum, o) => sum + (o.total || 0), 0);
-  container.querySelector('#stat-earnings').textContent = '₹' + totalEarnings.toLocaleString('en-IN');
-  container.querySelector('#stat-orders-num').textContent = orders.length;
+  container.querySelector('#stat-earnings').textContent = '₹' + (stats.totalSales || 0).toLocaleString('en-IN');
+  container.querySelector('#stat-orders-num').textContent = stats.orderCount || 0;
+  container.querySelector('#stat-products-num').textContent = stats.products || 0;
 
-  const productsRes = await api.products.list({ my: 'true', limit: 50 });
   const products = productsRes.data || [];
-  container.querySelector('#stat-products-num').textContent = products.length;
 
   renderOrdersTable(container, orders.slice(0, 5), 'orders-tbody');
   renderOrdersTable(container, orders, 'orders-tbody-full');
@@ -127,16 +163,16 @@ function renderOrdersTable(container, orders, tbodyId) {
       <td class="py-4 px-2">${statusBadge}</td>
       <td class="py-4 px-2 text-right">
         <div class="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-           <button class="p-2 bg-gray-100 text-gray-900 rounded-lg hover:bg-gray-200 transition-colors view-btn" title="View Details">${icons.eye || '👁'}</button>
-           ${o.status === 'pending' ? `<button class="p-2 bg-green-100 text-green-600 rounded-lg hover:bg-green-600 hover:text-white transition-colors accept-btn" title="Accept">${icons.check}</button>` : ''}
-           ${o.status === 'accepted' ? `<button class="p-2 bg-indigo-100 text-indigo-600 rounded-lg hover:bg-indigo-600 hover:text-white transition-colors dispatch-btn" title="Dispatch">${icons.box}</button>` : ''}
-           <button class="p-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-900 hover:text-white transition-colors invoice-btn" title="Invoice">${icons.document || '📄'}</button>
+           <button type="button" class="p-2 bg-gray-100 text-gray-900 rounded-lg hover:bg-gray-200 transition-colors view-btn" title="View Details">${icons.eye || '👁'}</button>
+           ${o.status === 'pending' ? `<button type="button" class="p-2 bg-green-100 text-green-600 rounded-lg hover:bg-green-600 hover:text-white transition-colors accept-btn" title="Accept">${icons.check}</button>` : ''}
+           ${o.status === 'accepted' ? `<button type="button" class="p-2 bg-indigo-100 text-indigo-600 rounded-lg hover:bg-indigo-600 hover:text-white transition-colors dispatch-btn" title="Dispatch">${icons.box}</button>` : ''}
+           ${['accepted', 'dispatched', 'delivered'].includes(o.status) ? `<button type="button" class="p-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-900 hover:text-white transition-colors invoice-btn" title="Invoice">${icons.document || '📄'}</button>` : ''}
         </div>
       </td>
     `;
     
     tr.querySelector('.view-btn').addEventListener('click', () => showFarmerOrderDetail(o.id));
-    tr.querySelector('.invoice-btn').addEventListener('click', () => api.orders.downloadInvoice(o.id));
+    tr.querySelector('.invoice-btn')?.addEventListener('click', () => api.orders.downloadInvoice(o.id));
     tr.querySelector('.accept-btn')?.addEventListener('click', () => updateStatus(container, o.id, 'accepted'));
     tr.querySelector('.dispatch-btn')?.addEventListener('click', () => updateStatus(container, o.id, 'dispatched'));
     tbody.appendChild(tr);
@@ -158,7 +194,7 @@ function showFarmerOrderDetail(orderId) {
     </div>
   `;
   document.body.appendChild(overlay);
-  overlay.querySelector('.close-modal').onclick = () => overlay.remove();
+  overlay.querySelector('.close-modal')?.addEventListener('click', () => overlay.remove());
 
   api.orders.get(orderId).then(({ data: order }) => {
     const content = overlay.querySelector('#order-detail-content');
@@ -197,13 +233,14 @@ function showFarmerOrderDetail(orderId) {
       </div>
       ` : ''}
 
+      ${['accepted', 'dispatched', 'delivered'].includes(order.status) ? `
       <div class="pt-6">
         <button type="button" class="download-invoice-btn w-full bg-gray-900 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-black transition-all" data-order-id="${order.id}">Download Invoice</button>
       </div>
+      ` : ''}
     `;
-    content.querySelector('.download-invoice-btn')?.addEventListener('click', () => {
-      api.orders.downloadInvoice(order.id);
-    });
+    const invBtn = content.querySelector('.download-invoice-btn');
+    if (invBtn) invBtn.addEventListener('click', () => api.orders.downloadInvoice(order.id));
   }).catch(() => {
     showToast('Failed to load order details', 'error');
     overlay.remove();
@@ -281,22 +318,18 @@ function renderProductsList(container, products) {
 }
 
 async function updateStatus(container, id, status) {
-  try {
-    await api.orders.updateStatus(id, status);
+  const updated = await runSafe(() => api.orders.updateStatus(id, status));
+  if (updated) {
     showToast(`Order marked as ${status}`);
     init(container);
-  } catch (e) {
-    showToast(e.message, 'error');
   }
 }
 
 async function markProductOut(container, id) {
-  try {
-    await api.products.update(id, { stock: 0, isActive: false });
+  const updated = await runSafe(() => api.products.update(id, { stock: 0, isActive: false }));
+  if (updated) {
     showToast('Product marked out of stock');
     init(container);
-  } catch (e) {
-    showToast(e.message, 'error');
   }
 }
 
@@ -307,12 +340,10 @@ async function deleteProduct(container, id) {
     confirmText: 'Delete',
     danger: true,
     onConfirm: async () => {
-      try {
-        await api.products.delete(id);
+      const deleted = await runSafe(() => api.products.delete(id));
+      if (deleted) {
         showToast('Product deleted');
         init(container);
-      } catch (e) {
-        showToast(e.message, 'error');
       }
     },
   });
@@ -380,12 +411,15 @@ function showProductDialog(container, product = null) {
           <div class="space-y-2">
             <label class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1.5 ml-1">Product Media</label>
             <div class="flex items-center gap-4">
-               <div id="img-preview-container" class="w-20 h-20 bg-gray-50 rounded-2xl border-2 border-dashed border-gray-200 flex items-center justify-center overflow-hidden" aria-hidden="true">
+               <div id="img-preview-container" class="w-20 h-20 bg-gray-50 rounded-2xl border-2 border-dashed border-gray-200 flex items-center justify-center overflow-hidden flex-shrink-0" aria-hidden="true">
                   ${imgUrl ? `<img src="${getImageSrc(imgUrl)}" class="w-full h-full object-cover"/>` : `<span class="text-gray-300">${icons.camera || '📷'}</span>`}
                </div>
                <div class="flex-1 space-y-2">
                   <input type="file" id="img-file-input" class="hidden" accept="image/*" aria-label="Upload product photo"/>
-                  <button type="button" onclick="document.getElementById('img-file-input').click()" class="w-full py-2 bg-gray-50 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-gray-100 transition-all">Upload Photo</button>
+                  <div class="flex gap-2">
+                    <button type="button" id="img-upload-btn" class="flex-1 py-2 bg-gray-50 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-gray-100 transition-all border-none cursor-pointer">Upload Photo</button>
+                    <button type="button" id="img-remove-btn" class="py-2 px-3 bg-red-50 text-red-500 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-red-100 transition-all border-none cursor-pointer ${imgUrl ? '' : 'hidden'}">Remove</button>
+                  </div>
                   <input type="url" name="imageUrl" id="img-url-input" class="w-full bg-white border border-gray-100 rounded-xl py-2 px-4 text-[10px] font-bold text-gray-500 outline-none" value="${imgUrl}" aria-label="Image URL" placeholder="Or paste image URL..."/>
                </div>
             </div>
@@ -401,10 +435,27 @@ function showProductDialog(container, product = null) {
 
   document.body.appendChild(overlay);
 
-  // Handle Image Upload
+  // Handle Image Upload, Crop, Remove
   const fileInput = overlay.querySelector('#img-file-input');
   const urlInput = overlay.querySelector('#img-url-input');
   const preview = overlay.querySelector('#img-preview-container');
+  const removeBtn = overlay.querySelector('#img-remove-btn');
+
+  function updateRemoveButtonVisibility() {
+    const hasImage = urlInput.value.trim() !== '' || preview.querySelector('img');
+    removeBtn.classList.toggle('hidden', !hasImage);
+  }
+
+  overlay.querySelector('#img-upload-btn').addEventListener('click', () => fileInput.click());
+
+  removeBtn.addEventListener('click', () => {
+    urlInput.value = '';
+    fileInput.value = '';
+    preview.innerHTML = `<span class="text-gray-300">${icons.camera || '📷'}</span>`;
+    removeBtn.classList.add('hidden');
+  });
+
+  urlInput.addEventListener('input', updateRemoveButtonVisibility);
 
   fileInput.addEventListener('change', async (e) => {
     const file = e.target.files[0];
@@ -418,18 +469,22 @@ function showProductDialog(container, product = null) {
     preview.innerHTML = `<div class="w-6 h-6 border-2 border-gray-200 border-t-green-600 rounded-full animate-spin"></div>`;
 
     try {
-      const res = await api.upload.image(file);
+      const blob = await cropImageToSquare(file);
+      const croppedFile = new File([blob], 'image.jpg', { type: 'image/jpeg' });
+      const res = await api.upload.image(croppedFile);
       const newUrl = res?.data?.url ?? res?.url;
       urlInput.value = newUrl;
       preview.innerHTML = `<img src="${getImageSrc(newUrl)}" class="w-full h-full object-cover"/>`;
+      removeBtn.classList.remove('hidden');
       showToast('Image uploaded');
     } catch (err) {
-      showToast('Upload failed', 'error');
+      showToast(err?.message || 'Upload failed', 'error');
       preview.innerHTML = `<span class="text-gray-300">${icons.camera || '📷'}</span>`;
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = product ? 'Update Listing' : 'Publish Product';
     }
+    e.target.value = '';
   });
 
   api.categories.list().then(res => {
@@ -451,7 +506,8 @@ function showProductDialog(container, product = null) {
     body.price = parseFloat(body.price);
     body.stock = parseInt(body.stock);
     body.isActive = body.isActive === 'true';
-    
+    if (body.imageUrl === '') body.imageUrl = null;
+
     try {
       if (product) await api.products.update(product.id, body);
       else await api.products.create(body);
@@ -469,7 +525,7 @@ export function renderFarmerDashboard(container) {
     <div class="min-h-screen bg-gray-50 flex flex-col md:flex-row ">
       <!-- Sidebar -->
       <aside class="w-full md:w-72 bg-white border-r border-gray-100 flex flex-col pt-8 px-6 pb-20 sticky top-20 md:h-[calc(100vh-80px)] z-40 overflow-y-auto">
-        <div class="flex items-center gap-4 mb-10 px-2 group cursor-pointer" onclick="window.location.hash='#/profile'">
+        <div class="flex items-center gap-4 mb-10 px-2 group cursor-pointer dash-profile-link" data-nav="#/profile">
            <div class="w-12 h-12 bg-green-600 text-white font-black text-xl flex items-center justify-center rounded-2xl shadow-lg shadow-green-600/20 border-2 border-white group-hover:scale-110 group-hover:rotate-3 transition-all" id="user-initial">F</div>
            <div>
              <h3 class="font-black text-gray-900 text-sm tracking-tight leading-none truncate w-32" id="user-name">Farmer</h3>
@@ -486,7 +542,7 @@ export function renderFarmerDashboard(container) {
           <button class="dash-tab-btn group w-full flex items-center gap-4 px-4 py-4 rounded-2xl border-none cursor-pointer font-black text-xs uppercase tracking-tight transition-all relative hover:bg-gray-50" data-tab="orders">
             <span class="w-5 h-5 opacity-50 group-hover:opacity-100 transition-opacity">${icons.cart}</span>
             Orders
-            <span id="nav-orders-badge" class="hidden absolute right-4 top-1/2 -translate-y-1/2 bg-yellow-400 text-gray-900 text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center shadow-sm">0</span>
+            <span id="nav-orders-badge" class="absolute right-4 top-1/2 -translate-y-1/2 bg-yellow-400 text-gray-900 text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center shadow-sm invisible">0</span>
           </button>
           <button class="dash-tab-btn group w-full flex items-center gap-4 px-4 py-4 rounded-2xl border-none cursor-pointer font-black text-xs uppercase tracking-tight transition-all hover:bg-gray-50" data-tab="inventory">
             <span class="w-5 h-5 opacity-50 group-hover:opacity-100 transition-opacity">${icons.box}</span>
@@ -528,38 +584,123 @@ export function renderFarmerDashboard(container) {
         </header>
 
         <div id="dashboard-content" class="hidden">
-           <!-- OVERVIEW -->
-           <div data-panel="overview" class="space-y-8 animate-in">
-              <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                 <div class="bg-white p-8 rounded-[2rem] border border-gray-100 shadow-sm">
-                    <div class="w-12 h-12 bg-green-50 text-green-600 rounded-2xl flex items-center justify-center mb-4">${icons.box}</div>
-                    <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Active Listings</p>
-                    <h3 class="text-4xl font-black text-gray-900 mt-1" id="stat-products-num">0</h3>
-                 </div>
-                 <div class="bg-white p-8 rounded-[2rem] border border-gray-100 shadow-sm">
-                    <div class="w-12 h-12 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center mb-4">${icons.cart}</div>
-                    <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Orders Handled</p>
-                    <h3 class="text-4xl font-black text-gray-900 mt-1" id="stat-orders-num">0</h3>
-                 </div>
-                 <div class="bg-white p-8 rounded-[2rem] border border-gray-100 shadow-sm">
-                    <div class="w-12 h-12 bg-yellow-50 text-yellow-600 rounded-2xl flex items-center justify-center mb-4">${icons.plus}</div>
-                    <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Total Revenue</p>
-                    <h3 class="text-4xl font-black text-gray-900 mt-1" id="stat-earnings">₹0</h3>
-                 </div>
-              </div>
+            <!-- OVERVIEW -->
+            <div data-panel="overview" class="space-y-8 animate-in">
+               <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+                  <div class="bg-white p-6 rounded-[2rem] border border-gray-100 shadow-sm relative overflow-hidden group">
+                     <div class="absolute top-0 right-0 w-24 h-24 bg-green-500/5 rounded-bl-[4rem] group-hover:scale-110 transition-transform"></div>
+                     <div class="w-10 h-10 bg-green-50 text-green-600 rounded-xl flex items-center justify-center mb-3">${icons.box}</div>
+                     <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Active Listings</p>
+                     <h3 class="text-3xl font-black text-gray-900 mt-1" id="stat-products-num">0</h3>
+                  </div>
+                  <div class="bg-white p-6 rounded-[2rem] border border-gray-100 shadow-sm relative overflow-hidden group">
+                     <div class="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-bl-[4rem] group-hover:scale-110 transition-transform"></div>
+                     <div class="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center mb-3">${icons.cart}</div>
+                     <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Orders Handled</p>
+                     <h3 class="text-3xl font-black text-gray-900 mt-1" id="stat-orders-num">0</h3>
+                  </div>
+                  <div class="bg-white p-6 rounded-[2rem] border border-gray-100 shadow-sm relative overflow-hidden group">
+                     <div class="absolute top-0 right-0 w-24 h-24 bg-yellow-500/5 rounded-bl-[4rem] group-hover:scale-110 transition-transform"></div>
+                     <div class="w-10 h-10 bg-yellow-50 text-yellow-600 rounded-xl flex items-center justify-center mb-3">${icons.plus}</div>
+                     <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Total Revenue</p>
+                     <h3 class="text-3xl font-black text-gray-900 mt-1" id="stat-earnings">₹0</h3>
+                  </div>
+                  <div class="bg-white p-6 rounded-[2rem] border border-gray-100 shadow-sm relative overflow-hidden group">
+                     <div class="absolute top-0 right-0 w-24 h-24 bg-red-500/5 rounded-bl-[4rem] group-hover:scale-110 transition-transform"></div>
+                     <div class="w-10 h-10 bg-red-50 text-red-600 rounded-xl flex items-center justify-center mb-3">${icons.user || '⭐'}</div>
+                     <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Farmer Rating</p>
+                     <h3 class="text-3xl font-black text-gray-900 mt-1">4.8</h3>
+                  </div>
+               </div>
 
-              <div class="bg-white rounded-[2rem] border border-gray-100 shadow-sm overflow-hidden">
-                <div class="p-8 border-b border-gray-50 flex justify-between items-center">
-                   <h3 class="text-xl font-black text-gray-900 tracking-tight">Recent Deliveries</h3>
-                   <button class="text-xs font-black text-green-600 uppercase tracking-widest hover:underline bg-transparent border-none cursor-pointer view-all-orders">View History</button>
-                </div>
-                <div class="p-4 overflow-x-auto" id="orders-table"></div>
-                <div id="orders-empty" class="hidden p-20 text-center flex flex-col items-center">
-                   <div class="text-gray-200">${icons.box}</div>
-                   <p class="mt-4 font-bold text-gray-300 uppercase text-xs tracking-widest">No recent transactions</p>
-                </div>
-              </div>
-           </div>
+               <!-- MANDI RATES TICKER -->
+               <div class="bg-[#002f34] p-4 rounded-3xl overflow-hidden relative">
+                  <div class="flex items-center gap-4">
+                     <div class="bg-green-600 text-white px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest whitespace-nowrap shadow-lg shadow-green-600/20">LIVE MANDI RATES</div>
+                     <div class="flex-1 overflow-hidden">
+                        <div class="flex gap-12 animate-scroll-text whitespace-nowrap font-bold text-xs text-white/80">
+                           <span>🍅 Onion (Nashik): ₹22/kg <span class="text-red-400">↓ 2%</span></span>
+                           <span>🍅 Tomato (Pimpalgaon): ₹18/kg <span class="text-green-400">↑ 5%</span></span>
+                           <span>🥬 Spinach (Local): ₹15/bunch <span class="text-green-400">↑ 1%</span></span>
+                           <span>🌽 Sweet Corn: ₹12/pc <span class="text-gray-400">─ 0%</span></span>
+                           <span>🥔 Potato (Indore): ₹14/kg <span class="text-red-400">↓ 1%</span></span>
+                           <!-- Duplicate for seamless loop -->
+                           <span>🍅 Onion (Nashik): ₹22/kg <span class="text-red-400">↓ 2%</span></span>
+                        </div>
+                     </div>
+                  </div>
+               </div>
+
+               <!-- INSIGHTS ROW -->
+               <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                  <!-- Price Trend Chart -->
+                  <div class="xl:col-span-2 bg-white rounded-[2.5rem] border border-gray-100 shadow-sm p-8 flex flex-col">
+                     <div class="flex justify-between items-center mb-8">
+                        <div>
+                           <h3 class="text-xl font-black text-gray-900 tracking-tight">Market Price Trends</h3>
+                           <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">Estimated demand for coming weeks</p>
+                        </div>
+                        <div class="flex bg-gray-50 p-1 rounded-xl">
+                           <button class="px-4 py-2 bg-white rounded-lg shadow-sm font-black text-[8px] uppercase tracking-widest text-gray-900 border-none cursor-pointer scale-100 active:scale-95 transition-transform">Monthly</button>
+                           <button class="px-4 py-2 bg-transparent rounded-lg font-black text-[8px] uppercase tracking-widest text-gray-400 border-none cursor-pointer scale-100 active:scale-95 transition-transform">Weekly</button>
+                        </div>
+                     </div>
+                     <div class="flex-1 min-h-[250px] relative">
+                        <canvas id="priceTrendChart"></canvas>
+                     </div>
+                  </div>
+
+                  <!-- Weather & Harvest Info -->
+                  <div class="bg-white rounded-[2.5rem] border border-gray-100 shadow-sm p-8 flex flex-col justify-between">
+                     <div>
+                        <div class="flex justify-between items-center mb-6">
+                           <h3 class="text-xl font-black text-gray-900 tracking-tight">Farm Condition</h3>
+                           <span class="p-2 bg-blue-50 text-blue-500 rounded-xl">${icons.mapPin}</span>
+                        </div>
+                        
+                        <div class="space-y-6">
+                          <div class="flex items-center gap-6">
+                             <div class="text-4xl">🌤️</div>
+                             <div>
+                                <p class="text-4xl font-black text-gray-900">28°C</p>
+                                <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Partly Cloudy · Nashik</p>
+                             </div>
+                          </div>
+                          
+                          <div class="grid grid-cols-2 gap-3">
+                             <div class="bg-gray-50 p-4 rounded-2xl">
+                                <p class="text-[8px] font-black text-gray-400 uppercase tracking-widest mb-1">Humidity</p>
+                                <p class="text-sm font-black text-gray-900">62%</p>
+                             </div>
+                             <div class="bg-gray-50 p-4 rounded-2xl">
+                                <p class="text-[8px] font-black text-gray-400 uppercase tracking-widest mb-1">UV Index</p>
+                                <p class="text-sm font-black text-gray-900">Low</p>
+                             </div>
+                          </div>
+                        </div>
+                     </div>
+
+                     <div class="mt-8 pt-8 border-t border-gray-50">
+                        <div class="flex items-start gap-4 p-4 bg-green-50 rounded-2xl">
+                           <span class="text-green-600 mt-1">${icons.shieldCheck || '✓'}</span>
+                           <p class="text-xs font-black text-green-800 leading-relaxed uppercase tracking-tight">Best time for harvest is between 7 AM - 10 AM tomorrow for maximum freshness.</p>
+                        </div>
+                     </div>
+                  </div>
+               </div>
+
+               <div class="bg-white rounded-[2rem] border border-gray-100 shadow-sm overflow-hidden">
+                 <div class="p-8 border-b border-gray-50 flex justify-between items-center">
+                    <h3 class="text-xl font-black text-gray-900 tracking-tight">Recent Deliveries</h3>
+                    <button class="text-xs font-black text-green-600 uppercase tracking-widest hover:underline bg-transparent border-none cursor-pointer view-all-orders">View History</button>
+                 </div>
+                 <div class="p-4 overflow-x-auto" id="orders-table"></div>
+                  <div id="orders-empty" class="hidden p-20 text-center">
+                    <div class="text-gray-200">${icons.box}</div>
+                    <p class="mt-4 font-bold text-gray-300 uppercase text-xs tracking-widest">No recent transactions</p>
+                 </div>
+               </div>
+            </div>
 
            <!-- INVENTORY -->
            <div data-panel="inventory" class="hidden animate-in">
@@ -573,7 +714,7 @@ export function renderFarmerDashboard(container) {
                  </button>
               </div>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4" id="products-list"></div>
-              <div id="products-empty" class="hidden p-32 text-center rounded-[3rem] border-2 border-dashed border-gray-200 flex flex-col items-center">
+                <div id="products-empty" class="hidden p-32 text-center rounded-[3rem] border-2 border-dashed border-gray-200">
                   <div class="w-20 h-20 bg-gray-50 text-gray-200 rounded-full flex items-center justify-center mb-6">${icons.box}</div>
                   <h4 class="font-black text-gray-900 text-xl tracking-tight">Inventory is Empty</h4>
                   <p class="text-gray-400 font-medium mt-2 max-w-xs mx-auto">Start listing your fresh farm products to reach thousands of customers.</p>
@@ -601,6 +742,14 @@ export function renderFarmerDashboard(container) {
     <style>
       @keyframes slideUp { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
       @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes scrollText {
+        0% { transform: translateX(0); }
+        100% { transform: translateX(-50%); }
+      }
+      .animate-scroll-text {
+        animation: scrollText 30s linear infinite;
+        width: max-content;
+      }
       .slide-up { animation: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
       .fade-in { animation: fadeIn 0.4s ease-out; }
       .animate-in { animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
@@ -614,6 +763,44 @@ export function renderFarmerDashboard(container) {
       .group .group-hover\:opacity-100 { transform: translateX(10px); transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
     </style>
   `;
+
+  // Initialize Price Trends Chart
+  const ctxPrice = container.querySelector('#priceTrendChart');
+  if (ctxPrice && window.Chart) {
+    new Chart(ctxPrice, {
+      type: 'line',
+      data: {
+        labels: ['Feb 1', 'Feb 8', 'Feb 15', 'Feb 22', 'Mar 1', 'Mar 8', 'Mar 12'],
+        datasets: [{
+          label: 'Market Price Average (₹)',
+          data: [18, 20, 19, 24, 22, 21, 22.5],
+          borderColor: '#16a34a',
+          backgroundColor: 'rgba(22, 163, 74, 0.05)',
+          fill: true,
+          tension: 0.4,
+          borderWidth: 3,
+          pointRadius: 0,
+          pointHoverRadius: 6,
+          pointHoverBackgroundColor: '#16a34a',
+          pointHoverBorderColor: '#fff',
+          pointHoverBorderWidth: 3
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { display: false }, ticks: { font: { size: 10, weight: '900' }, color: '#9ca3af' } },
+          y: { 
+            grid: { color: 'rgba(0,0,0,0.03)', borderDash: [5, 5] }, 
+            ticks: { font: { size: 10, weight: '700' }, color: '#9ca3af', callback: v => '₹' + v } 
+          }
+        },
+        interaction: { intersect: false, mode: 'index' }
+      }
+    });
+  }
 
   // Bind side tabs
   container.querySelectorAll('.dash-tab-btn').forEach(btn => {
@@ -630,6 +817,10 @@ export function renderFarmerDashboard(container) {
   container.querySelector('#dash-logout')?.addEventListener('click', () => {
     api.logout();
     navigateTo('#/login');
+  });
+
+  container.querySelector('.dash-profile-link')?.addEventListener('click', () => {
+    navigateTo('#/profile');
   });
 
   init(container);

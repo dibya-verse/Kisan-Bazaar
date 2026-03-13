@@ -1,35 +1,28 @@
 const express = require('express');
 const { authMiddleware } = require('../middleware/auth');
 const { prisma } = require('../lib/prisma');
+const { asyncHandler, validationError, notFound } = require('../utils/http');
 
 const router = express.Router();
 
 // --- Addresses ---
 
 // Get all addresses for the current user
-router.get('/addresses', authMiddleware, async (req, res, next) => {
-  try {
+router.get('/addresses', authMiddleware, asyncHandler(async (req, res) => {
     const addresses = await prisma.address.findMany({
       where: { userId: req.user.id },
       orderBy: { createdAt: 'desc' },
     });
     res.json({ success: true, data: addresses });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
 // Add a new address
-router.post('/addresses', authMiddleware, async (req, res, next) => {
-  try {
+router.post('/addresses', authMiddleware, asyncHandler(async (req, res) => {
     const { label, fullName, phoneNumber, addressLine, city, state, pincode, isDefault } = req.body;
     
     // Audit: Basic validation
     if (!fullName || !phoneNumber || !addressLine || !city || !state || !pincode) {
-      return res.status(400).json({
-        success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'All address fields (Name, Phone, Line, City, State, PIN) are required for audit compliance.' }
-      });
+      return validationError(res, 'All address fields (Name, Phone, Line, City, State, PIN) are required for audit compliance.');
     }
 
     // Audit: Prevent duplicate address labels for same location to avoid confusion
@@ -63,24 +56,24 @@ router.post('/addresses', authMiddleware, async (req, res, next) => {
         fullName,
         phoneNumber,
         addressLine,
+        houseNumber: req.body.houseNumber || null,
+        floor: req.body.floor || null,
         city,
         state,
         pincode,
+        latitude: req.body.latitude ? parseFloat(req.body.latitude) : null,
+        longitude: req.body.longitude ? parseFloat(req.body.longitude) : null,
         isDefault: !!effectiveIsDefault,
       },
     });
 
     res.status(201).json({ success: true, data: address });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
-const ADDRESS_UPDATE_KEYS = ['label', 'fullName', 'phoneNumber', 'addressLine', 'city', 'state', 'pincode', 'isDefault'];
+const ADDRESS_UPDATE_KEYS = ['label', 'fullName', 'phoneNumber', 'addressLine', 'houseNumber', 'floor', 'city', 'state', 'pincode', 'latitude', 'longitude', 'isDefault'];
 
 // Update an address
-router.patch('/addresses/:id', authMiddleware, async (req, res, next) => {
-  try {
+router.patch('/addresses/:id', authMiddleware, asyncHandler(async (req, res) => {
     const { id } = req.params;
     const { isDefault, ...rest } = req.body;
     const updates = {};
@@ -95,10 +88,7 @@ router.patch('/addresses/:id', authMiddleware, async (req, res, next) => {
     });
 
     if (!existing) {
-      return res.status(404).json({
-        success: false,
-        error: { code: 'NOT_FOUND', message: 'Address not found' }
-      });
+      return notFound(res, 'Address not found');
     }
 
     if (updates.isDefault) {
@@ -114,24 +104,17 @@ router.patch('/addresses/:id', authMiddleware, async (req, res, next) => {
     });
 
     res.json({ success: true, data: updated });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
 // Delete an address
-router.delete('/addresses/:id', authMiddleware, async (req, res, next) => {
-  try {
+router.delete('/addresses/:id', authMiddleware, asyncHandler(async (req, res) => {
     const { id } = req.params;
     const existing = await prisma.address.findFirst({
       where: { id, userId: req.user.id }
     });
 
     if (!existing) {
-      return res.status(404).json({
-        success: false,
-        error: { code: 'NOT_FOUND', message: 'Address not found' }
-      });
+      return notFound(res, 'Address not found');
     }
 
     await prisma.address.delete({ where: { id } });
@@ -151,53 +134,36 @@ router.delete('/addresses/:id', authMiddleware, async (req, res, next) => {
     }
 
     res.json({ success: true, data: { message: 'Address deleted' } });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
 // --- Payment Methods ---
 
 // Get all payment methods
-router.get('/payments', authMiddleware, async (req, res, next) => {
-  try {
+router.get('/payments', authMiddleware, asyncHandler(async (req, res) => {
     const payments = await prisma.paymentMethod.findMany({
       where: { userId: req.user.id },
       orderBy: { createdAt: 'desc' }
     });
     res.json({ success: true, data: payments });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
 // Add a payment method
-router.post('/payments', authMiddleware, async (req, res, next) => {
-  try {
+router.post('/payments', authMiddleware, asyncHandler(async (req, res) => {
     const { type, provider, last4, upiId, isDefault } = req.body;
 
     if (!type || !['card', 'upi'].includes(String(type))) {
-      return res.status(400).json({
-        success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'type must be card or upi' }
-      });
+      return validationError(res, 'type must be card or upi');
     }
     if (type === 'card') {
       const last4Str = last4 != null ? String(last4).trim() : '';
       if (last4Str.length !== 4 || !/^\d{4}$/.test(last4Str)) {
-        return res.status(400).json({
-          success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Card must have last4 (exactly 4 digits)' }
-        });
+        return validationError(res, 'Card must have last4 (exactly 4 digits)');
       }
     }
     if (type === 'upi') {
       const upiStr = upiId != null ? String(upiId).trim() : '';
       if (!upiStr) {
-        return res.status(400).json({
-          success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'UPI must have upiId' }
-        });
+        return validationError(res, 'UPI must have upiId');
       }
     }
 
@@ -220,31 +186,21 @@ router.post('/payments', authMiddleware, async (req, res, next) => {
     });
 
     res.status(201).json({ success: true, data: payment });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
 // Delete a payment method
-router.delete('/payments/:id', authMiddleware, async (req, res, next) => {
-  try {
+router.delete('/payments/:id', authMiddleware, asyncHandler(async (req, res) => {
     const { id } = req.params;
     const existing = await prisma.paymentMethod.findFirst({
       where: { id, userId: req.user.id }
     });
 
     if (!existing) {
-      return res.status(404).json({
-        success: false,
-        error: { code: 'NOT_FOUND', message: 'Payment method not found' }
-      });
+      return notFound(res, 'Payment method not found');
     }
 
     await prisma.paymentMethod.delete({ where: { id } });
     res.json({ success: true, data: { message: 'Payment method deleted' } });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
 module.exports = router;

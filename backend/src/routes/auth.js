@@ -9,9 +9,41 @@ const router = express.Router();
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 6;
 
+function isOtpExpired(otpExpiresAt) {
+  return !otpExpiresAt || otpExpiresAt < new Date();
+}
+
+router.post('/check-user', async (req, res, next) => {
+  try {
+    const { email } = req.body;
+    if (!email) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Identifier required' } });
+
+    const isEmail = EMAIL_REGEX.test(email);
+    const user = await prisma.user.findUnique({
+      where: isEmail ? { email } : { phone: email },
+      select: { firstName: true, role: true, isVerified: true, email: true, phone: true }
+    });
+
+    if (!user) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found' } });
+
+    res.json({
+      success: true,
+      data: {
+        firstName: user.firstName,
+        role: user.role,
+        isVerified: user.isVerified,
+        email: user.email,
+        phone: user.phone
+      }
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
 router.post('/register', async (req, res, next) => {
   try {
-    const { email, password, role, firstName, lastName, phone, location } = req.body;
+    const { email, password, role, firstName, lastName, phone, location, farmName, crops, vehicleType, licenseNo } = req.body;
     if (!email || !password || !role || !firstName || !lastName) {
       return res.status(400).json({
         success: false,
@@ -48,6 +80,8 @@ router.post('/register', async (req, res, next) => {
       });
     }
     const hashedPassword = await bcrypt.hash(password, 10);
+    
+    // Create unverified user
     const user = await prisma.user.create({
       data: {
         email,
@@ -57,11 +91,84 @@ router.post('/register', async (req, res, next) => {
         lastName,
         phone: phone || null,
         location: location || null,
+        farmName: farmName || null,
+        crops: crops || null,
+        vehicleType: vehicleType || null,
+        licenseNo: licenseNo || null,
+        isVerified: false,
       },
     });
-    const token = jwt.sign({ userId: user.id }, req.app.get('jwtSecret'), { expiresIn: '7d' });
-    const { password: _, ...safeUser } = user;
-    res.status(201).json({ success: true, data: { user: safeUser, token } });
+
+    // Generate and send OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 mins
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { otp, otpExpiresAt },
+    });
+
+    console.log(`[AUTH] OTP generated for ${email}`);
+
+    res.status(201).json({ 
+      success: true, 
+      message: 'Registration successful. Please verify your email with the OTP sent.',
+      data: { email } 
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/send-otp', async (req, res, next) => {
+  try {
+    const { email } = req.body;
+    if (!email) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Identifier required' } });
+
+    const isEmail = EMAIL_REGEX.test(email);
+    const user = await prisma.user.findUnique({ 
+      where: isEmail ? { email } : { phone: email } 
+    });
+    if (!user) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found' } });
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { otp, otpExpiresAt },
+    });
+
+    console.log(`[AUTH] New OTP generated for ${email}`);
+
+    res.json({ success: true, message: 'OTP sent successfully' });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/verify-otp', async (req, res, next) => {
+  try {
+    const { email, otp } = req.body;
+    if (!email || !otp) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Email and OTP required' } });
+
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found' } });
+
+    if (user.otp !== otp || isOtpExpired(user.otpExpiresAt)) {
+      return res.status(400).json({ success: false, error: { code: 'INVALID_OTP', message: 'Invalid or expired OTP' } });
+    }
+
+    // Mark as verified and clear OTP
+    const updatedUser = await prisma.user.update({
+      where: { email },
+      data: { isVerified: true, otp: null, otpExpiresAt: null },
+    });
+
+    const token = jwt.sign({ userId: updatedUser.id }, req.app.get('jwtSecret'), { expiresIn: '7d' });
+    const { password: _, ...safeUser } = updatedUser;
+
+    res.json({ success: true, message: 'Verified successfully', data: { user: safeUser, token } });
   } catch (e) {
     next(e);
   }
@@ -83,9 +190,63 @@ router.post('/login', async (req, res, next) => {
         error: { code: 'UNAUTHORIZED', message: 'Invalid email or password', details: [] },
       });
     }
+
+    if (!user.isVerified) {
+      return res.status(403).json({
+        success: false,
+        error: { 
+          code: 'REVERIFICATION_REQUIRED', 
+          message: 'Please verify your account first.',
+          data: { email }
+        },
+      });
+    }
     const token = jwt.sign({ userId: user.id }, req.app.get('jwtSecret'), { expiresIn: '7d' });
     const { password: _, ...safeUser } = user;
     res.json({ success: true, data: { user: safeUser, token } });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/login-otp', async (req, res, next) => {
+  try {
+    const { email, otp } = req.body;
+    if (!email || !otp) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Identifier and OTP required', details: [] },
+      });
+    }
+
+    const isEmail = EMAIL_REGEX.test(email);
+    const user = await prisma.user.findUnique({ 
+      where: isEmail ? { email } : { phone: email } 
+    });
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'User not found', details: [] },
+      });
+    }
+
+    if (user.otp !== otp || isOtpExpired(user.otpExpiresAt)) {
+      return res.status(401).json({
+        success: false,
+        error: { code: 'INVALID_OTP', message: 'Invalid or expired OTP', details: [] },
+      });
+    }
+
+    // Mark as verified if not already, and clear OTP
+    const updatedUser = await prisma.user.update({
+      where: { id: user.id },
+      data: { isVerified: true, otp: null, otpExpiresAt: null },
+    });
+
+    const token = jwt.sign({ userId: updatedUser.id }, req.app.get('jwtSecret'), { expiresIn: '7d' });
+    const { password: _, ...safeUser } = updatedUser;
+
+    res.json({ success: true, message: 'Logged in successfully', data: { user: safeUser, token } });
   } catch (e) {
     next(e);
   }

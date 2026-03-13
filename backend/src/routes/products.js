@@ -118,6 +118,7 @@ router.post('/', authMiddleware, requireRole('farmer', 'admin'), async (req, res
         categoryId,
         farmerId: req.user.role === 'admin' ? (req.body.farmerId || req.user.id) : req.user.id,
         price: parseFloat(price),
+        mrp: req.body.mrp != null ? parseFloat(req.body.mrp) : parseFloat(price),
         unit,
         stock: Math.max(0, parseInt(stock) || 0),
         location: location || null,
@@ -126,6 +127,7 @@ router.post('/', authMiddleware, requireRole('farmer', 'admin'), async (req, res
           create: variants.map(v => ({
             unit: v.unit,
             price: parseFloat(v.price),
+            mrp: v.mrp != null ? parseFloat(v.mrp) : parseFloat(v.price),
             stock: parseInt(v.stock) || 0
           }))
         } : undefined
@@ -165,6 +167,7 @@ router.patch('/:id', authMiddleware, requireRole('farmer', 'admin'), async (req,
         ...(description !== undefined && { description }),
         ...(categoryId != null && { categoryId }),
         ...(price != null && { price: parseFloat(price) }),
+        ...(req.body.mrp != null && { mrp: parseFloat(req.body.mrp) }),
         ...(unit != null && { unit }),
         ...(stock != null && { stock: Math.max(0, parseInt(stock)) }),
         ...(location !== undefined && { location }),

@@ -3,14 +3,22 @@ const PDFDocument = require('pdfkit');
 const { authMiddleware, requireRole } = require('../middleware/auth');
 const { logAction } = require('../utils/audit');
 const { prisma } = require('../lib/prisma');
+const { asyncHandler, errorResponse, validationError, notFound, forbidden } = require('../utils/http');
 
 const router = express.Router();
 
 const defaultLimit = 20;
 
 function getOrderWhere(req) {
-  if (req.user.role === 'admin' || req.user.role === 'delivery') {
+  if (req.user.role === 'admin') {
     return {};
+  }
+  if (req.user.role === 'delivery') {
+    return {
+      assignment: {
+        deliveryPartnerId: req.user.id,
+      },
+    };
   }
   if (req.user.role === 'farmer') {
     return {
@@ -24,8 +32,7 @@ function getOrderWhere(req) {
   return { userId: req.user.id };
 }
 
-router.get('/', authMiddleware, async (req, res, next) => {
-  try {
+router.get('/', authMiddleware, asyncHandler(async (req, res) => {
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || defaultLimit));
     const status = req.query.status;
@@ -37,6 +44,8 @@ router.get('/', authMiddleware, async (req, res, next) => {
       appliedCoupon: true,
       shippingAddress: true,
       paymentMethod: true,
+      deliverySlot: true,
+      assignment: { include: { deliveryPartner: { select: { id: true, firstName: true, lastName: true, phone: true } } } },
       user: { select: { id: true, firstName: true, lastName: true, phone: true, location: true } },
     };
     const [list, total] = await Promise.all([
@@ -50,13 +59,41 @@ router.get('/', authMiddleware, async (req, res, next) => {
       prisma.order.count({ where }),
     ]);
     res.json({ success: true, data: list, meta: { total, page, limit } });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
-router.get('/:id', authMiddleware, async (req, res, next) => {
-  try {
+router.get('/slots', authMiddleware, requireRole('consumer', 'admin'), asyncHandler(async (req, res) => {
+    const dateQuery = req.query.date;
+    const baseDate = dateQuery ? new Date(dateQuery) : new Date();
+    if (Number.isNaN(baseDate.getTime())) {
+      return validationError(res, 'Invalid date format. Use YYYY-MM-DD');
+    }
+
+    const start = new Date(baseDate);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(baseDate);
+    end.setHours(23, 59, 59, 999);
+
+    const slots = await prisma.deliverySlot.findMany({
+      where: {
+        isActive: true,
+        slotDate: {
+          gte: start,
+          lte: end,
+        },
+      },
+      orderBy: [{ slotDate: 'asc' }, { startTime: 'asc' }],
+    });
+
+    const availableSlots = slots.map((slot) => ({
+      ...slot,
+      availableOrders: Math.max(0, slot.maxOrders - slot.currentOrders),
+      isAvailable: slot.currentOrders < slot.maxOrders,
+    }));
+
+    res.json({ success: true, data: availableSlots });
+}));
+
+router.get('/:id', authMiddleware, asyncHandler(async (req, res) => {
     const order = await prisma.order.findFirst({
       where: { id: req.params.id, ...getOrderWhere(req) },
       include: {
@@ -64,15 +101,14 @@ router.get('/:id', authMiddleware, async (req, res, next) => {
         appliedCoupon: true,
         shippingAddress: true,
         paymentMethod: true,
+        deliverySlot: true,
+        assignment: { include: { deliveryPartner: { select: { id: true, firstName: true, lastName: true, phone: true } } } },
         user: { select: { id: true, firstName: true, lastName: true, email: true, phone: true, location: true } },
       },
     });
-    if (!order) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found', details: [] } });
+    if (!order) return notFound(res, 'Order not found');
     res.json({ success: true, data: order });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
 function getItemPrice(item) {
   return item.variant ? item.variant.price : item.product.price;
@@ -82,30 +118,35 @@ function getItemStock(item) {
   return item.variant ? item.variant.stock : item.product.stock;
 }
 
-router.post('/', authMiddleware, requireRole('consumer'), async (req, res, next) => {
-  try {
-    const { couponCode, addressId, paymentMethodId } = req.body || {};
+router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (req, res) => {
+    const { couponCode, addressId, paymentMethodId, deliverySlotId } = req.body || {};
     let shippingAddressId = null;
     let orderPaymentMethodId = null;
     if (addressId) {
       const addr = await prisma.address.findFirst({ where: { id: addressId, userId: req.user.id } });
       if (!addr) {
-        return res.status(400).json({
-          success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Invalid or unauthorized delivery address', details: [] },
-        });
+        return validationError(res, 'Invalid or unauthorized delivery address');
       }
       shippingAddressId = addr.id;
     }
     if (paymentMethodId) {
       const pm = await prisma.paymentMethod.findFirst({ where: { id: paymentMethodId, userId: req.user.id } });
       if (!pm) {
-        return res.status(400).json({
-          success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Invalid or unauthorized payment method', details: [] },
-        });
+        return validationError(res, 'Invalid or unauthorized payment method');
       }
       orderPaymentMethodId = pm.id;
+    }
+
+    let orderDeliverySlotId = null;
+    if (deliverySlotId) {
+      const slot = await prisma.deliverySlot.findUnique({ where: { id: deliverySlotId } });
+      if (!slot || !slot.isActive) {
+        return validationError(res, 'Invalid delivery slot');
+      }
+      if (slot.currentOrders >= slot.maxOrders) {
+        return validationError(res, 'Selected delivery slot is full');
+      }
+      orderDeliverySlotId = slot.id;
     }
 
     const cart = await prisma.cart.findUnique({
@@ -113,10 +154,7 @@ router.post('/', authMiddleware, requireRole('consumer'), async (req, res, next)
       include: { items: { include: { product: true, variant: true } } },
     });
     if (!cart || cart.items.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Cart is empty', details: [] },
-      });
+      return validationError(res, 'Cart is empty');
     }
 
     let discountAmount = 0;
@@ -143,8 +181,15 @@ router.post('/', authMiddleware, requireRole('consumer'), async (req, res, next)
       }
     }
 
-    let total = subtotalForCoupon - discountAmount;
+    const handlingCharge = cart.items.length > 0 ? 5 : 0;
+    const deliveryCharge = (subtotalForCoupon > 0 && subtotalForCoupon < 500) ? 15 : 0;
+    let total = subtotalForCoupon - discountAmount + handlingCharge + deliveryCharge;
     if (total < 0) total = 0;
+
+    const mrpTotal = cart.items.reduce((sum, item) => {
+      const mrp = item.variant ? (item.variant.mrp || item.variant.price) : (item.product.mrp || item.product.price);
+      return sum + mrp * item.quantity;
+    }, 0);
 
     const order = await prisma.$transaction(async (tx) => {
       for (const i of cart.items) {
@@ -180,10 +225,14 @@ router.post('/', authMiddleware, requireRole('consumer'), async (req, res, next)
           userId: req.user.id,
           status: 'pending',
           total,
+          mrpTotal,
+          handlingCharge,
+          deliveryCharge,
           discountAmount,
           appliedCouponId,
           shippingAddressId: shippingAddressId || undefined,
           paymentMethodId: orderPaymentMethodId || undefined,
+          deliverySlotId: orderDeliverySlotId || undefined,
           items: {
             create: cart.items.map((i) => ({
               productId: i.productId,
@@ -196,8 +245,15 @@ router.post('/', authMiddleware, requireRole('consumer'), async (req, res, next)
         include: {
           items: { include: { product: { include: { category: true } }, variant: true } },
           appliedCoupon: true,
+          deliverySlot: true,
         },
       });
+      if (orderDeliverySlotId) {
+        await tx.deliverySlot.update({
+          where: { id: orderDeliverySlotId },
+          data: { currentOrders: { increment: 1 } },
+        });
+      }
       await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
       await tx.cart.update({ where: { id: cart.id }, data: { couponCode: null } });
       return o;
@@ -213,54 +269,142 @@ router.post('/', authMiddleware, requireRole('consumer'), async (req, res, next)
     });
 
     res.status(201).json({ success: true, data: order });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
 const orderIncludeForPatch = {
   items: { include: { product: true, variant: true } },
+  assignment: true,
 };
 
-router.patch('/:id', authMiddleware, async (req, res, next) => {
-  try {
+router.post('/:id/assign', authMiddleware, requireRole('farmer', 'admin'), asyncHandler(async (req, res) => {
+    const { deliveryPartnerId, notes } = req.body || {};
+    if (!deliveryPartnerId) {
+      return validationError(res, 'deliveryPartnerId is required');
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id: req.params.id },
+      include: { items: { include: { product: true } }, assignment: true },
+    });
+    if (!order) {
+      return notFound(res, 'Order not found');
+    }
+
+    if (req.user.role === 'farmer') {
+      const isOwner = order.items.some((i) => i.product.farmerId === req.user.id);
+      if (!isOwner) {
+        return forbidden(res, 'You do not own this order');
+      }
+    }
+
+    if (!['accepted', 'dispatched'].includes(order.status)) {
+      return validationError(res, 'Order must be accepted or dispatched before assignment');
+    }
+
+    const deliveryPartner = await prisma.user.findFirst({
+      where: { id: deliveryPartnerId, role: 'delivery', isVerified: true },
+      select: { id: true },
+    });
+    if (!deliveryPartner) {
+      return validationError(res, 'Delivery partner is invalid or not verified');
+    }
+
+    const assignment = await prisma.orderAssignment.upsert({
+      where: { orderId: order.id },
+      update: {
+        deliveryPartnerId,
+        status: 'assigned',
+        acceptedAt: null,
+        pickedUpAt: null,
+        deliveredAt: null,
+        notes: notes || null,
+      },
+      create: {
+        orderId: order.id,
+        deliveryPartnerId,
+        status: 'assigned',
+        notes: notes || null,
+      },
+      include: {
+        deliveryPartner: { select: { id: true, firstName: true, lastName: true, phone: true } },
+      },
+    });
+
+    await logAction({
+      userId: req.user.id,
+      action: 'ASSIGN_ORDER_DELIVERY',
+      resource: `Order:${order.id}`,
+      details: { deliveryPartnerId },
+      ipAddress: req.ip,
+    });
+
+    res.json({ success: true, data: assignment });
+}));
+
+router.patch('/:id/assignment', authMiddleware, requireRole('delivery', 'admin'), asyncHandler(async (req, res) => {
+    const { status, notes } = req.body || {};
+    const allowed = ['accepted', 'picked_up', 'out_for_delivery', 'failed'];
+    if (!status || !allowed.includes(status)) {
+      return validationError(res, 'status must be one of: ' + allowed.join(', '));
+    }
+
+    const assignment = await prisma.orderAssignment.findUnique({
+      where: { orderId: req.params.id },
+      include: { order: true },
+    });
+
+    if (!assignment) {
+      return notFound(res, 'Order assignment not found');
+    }
+
+    if (req.user.role === 'delivery' && assignment.deliveryPartnerId !== req.user.id) {
+      return forbidden(res, 'This assignment is not assigned to you');
+    }
+
+    const updateData = { status, notes: notes || assignment.notes };
+    if (status === 'accepted') updateData.acceptedAt = new Date();
+    if (status === 'picked_up') updateData.pickedUpAt = new Date();
+
+    const updated = await prisma.orderAssignment.update({
+      where: { orderId: req.params.id },
+      data: updateData,
+      include: {
+        deliveryPartner: { select: { id: true, firstName: true, lastName: true, phone: true } },
+      },
+    });
+
+    res.json({ success: true, data: updated });
+}));
+
+router.patch('/:id', authMiddleware, asyncHandler(async (req, res) => {
     const order = await prisma.order.findFirst({
       where: { id: req.params.id, ...getOrderWhere(req) },
       include: orderIncludeForPatch,
     });
-    if (!order) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found', details: [] } });
+    if (!order) return notFound(res, 'Order not found');
 
     const { status } = req.body;
     const allowed = ['pending', 'accepted', 'dispatched', 'delivered', 'cancelled'];
     if (!status || !allowed.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'status must be one of: ' + allowed.join(', '), details: [] },
-      });
+      return validationError(res, 'status must be one of: ' + allowed.join(', '));
     }
 
     // Role-Based State Machine Validation
     if (status === 'delivered') {
-      return res.status(403).json({
-        success: false,
-        error: { code: 'FORBIDDEN', message: 'Use the /verify-otp endpoint to mark an order as delivered', details: [] },
-      });
+      return forbidden(res, 'Use the /verify-otp endpoint to mark an order as delivered');
     }
 
     if (req.user.role === 'consumer' && order.userId === req.user.id) {
       if (order.status !== 'pending' && status === 'cancelled') {
-        return res.status(400).json({
-          success: false,
-          error: { code: 'VALIDATION_ERROR', message: 'Can only cancel pending orders', details: [] },
-        });
+        return validationError(res, 'Can only cancel pending orders');
       }
       if (status !== 'cancelled') {
-        return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Consumers can only cancel', details: [] } });
+        return forbidden(res, 'Consumers can only cancel');
       }
     } else if (req.user.role === 'farmer') {
       const isOwner = order.items.some(i => i.product.farmerId === req.user.id);
       if (!isOwner && req.user.role !== 'admin') {
-         return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'You do not own this order', details: [] } });
+         return forbidden(res, 'You do not own this order');
       }
 
       // Valid Farmer Transitions
@@ -271,20 +415,20 @@ router.patch('/:id', authMiddleware, async (req, res, next) => {
       };
       const allowedNext = validTransitions[order.status] || [];
       if (!allowedNext.includes(status)) {
-         return res.status(400).json({
-           success: false,
-           error: { code: 'VALIDATION_ERROR', message: `Cannot transition order from ${order.status} to ${status}`, details: [] },
-         });
+         return validationError(res, `Cannot transition order from ${order.status} to ${status}`);
       }
     }
 
     const data = { status };
     if (status === 'dispatched') {
+      if (!order.assignment) {
+        return validationError(res, 'Assign a delivery partner before dispatch');
+      }
       const otp = Math.floor(100000 + Math.random() * 900000).toString();
       data.otp = otp;
       data.otpExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
       data.dispatchDate = new Date();
-      console.log(`[SYSTEM] OTP GENERATED for Order ${order.id}: ${otp}`); // Log OTP based on instruction
+      console.log(`[SYSTEM] Delivery OTP generated for Order ${order.id}`);
     }
 
     const updated = await prisma.$transaction(async (tx) => {
@@ -309,6 +453,8 @@ router.patch('/:id', authMiddleware, async (req, res, next) => {
         include: {
           items: { include: { product: { include: { category: true } } } },
           appliedCoupon: true,
+          assignment: { include: { deliveryPartner: { select: { id: true, firstName: true, lastName: true, phone: true } } } },
+          deliverySlot: true,
         },
       });
     });
@@ -323,30 +469,31 @@ router.patch('/:id', authMiddleware, async (req, res, next) => {
     });
 
     res.json({ success: true, data: updated });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
-router.post('/:id/verify-otp', authMiddleware, requireRole('delivery', 'admin'), async (req, res, next) => {
-  try {
+router.post('/:id/verify-otp', authMiddleware, requireRole('delivery', 'admin'), asyncHandler(async (req, res) => {
     const { otp, proofOfDeliveryUrl } = req.body;
-    if (!otp) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'OTP required', details: [] } });
-    if (!proofOfDeliveryUrl) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Proof of Delivery photo is required', details: [] } });
+    if (!otp) return validationError(res, 'OTP required');
+    if (!proofOfDeliveryUrl) return validationError(res, 'Proof of Delivery photo is required');
 
     const order = await prisma.order.findUnique({
       where: { id: req.params.id },
+      include: { assignment: true },
     });
 
-    if (!order) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Order not found', details: [] } });
-    if (order.status !== 'dispatched') return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Order is not in dispatched state', details: [] } });
+    if (!order) return notFound(res, 'Order not found');
+    if (order.status !== 'dispatched') return validationError(res, 'Order is not in dispatched state');
     
+    if (order.assignment && req.user.role === 'delivery' && order.assignment.deliveryPartnerId !== req.user.id) {
+      return forbidden(res, 'This order is assigned to another delivery partner');
+    }
+
     if (order.otp !== otp) {
-      return res.status(400).json({ success: false, error: { code: 'INVALID_OTP', message: 'The OTP entered is incorrect', details: [] } });
+      return errorResponse(res, 400, 'INVALID_OTP', 'The OTP entered is incorrect');
     }
 
     if (order.otpExpiresAt && new Date() > order.otpExpiresAt) {
-      return res.status(400).json({ success: false, error: { code: 'EXPIRED_OTP', message: 'The OTP has expired', details: [] } });
+      return errorResponse(res, 400, 'EXPIRED_OTP', 'The OTP has expired');
     }
 
     const updated = await prisma.$transaction(async (tx) => {
@@ -361,8 +508,17 @@ router.post('/:id/verify-otp', authMiddleware, requireRole('delivery', 'admin'),
         include: {
           items: { include: { product: { include: { category: true } } } },
           appliedCoupon: true,
+          assignment: { include: { deliveryPartner: { select: { id: true, firstName: true, lastName: true, phone: true } } } },
+          deliverySlot: true,
         },
       });
+
+      if (order.assignment) {
+        await tx.orderAssignment.update({
+          where: { orderId: req.params.id },
+          data: { status: 'delivered', deliveredAt: new Date() },
+        });
+      }
 
       // Audit Log inside transaction
       await tx.auditLog.create({
@@ -387,17 +543,13 @@ router.post('/:id/verify-otp', authMiddleware, requireRole('delivery', 'admin'),
     });
 
     res.json({ success: true, data: updated });
-  } catch (e) {
-    next(e);
-  }
-});
+}));
 
 /**
  * GET /orders/:id/invoice
  * Generates an itemized PDF invoice for the order
  */
-router.get('/:id/invoice', authMiddleware, async (req, res, next) => {
-  try {
+router.get('/:id/invoice', authMiddleware, asyncHandler(async (req, res) => {
     const order = await prisma.order.findUnique({
       where: { id: req.params.id },
       include: {
@@ -413,7 +565,7 @@ router.get('/:id/invoice', authMiddleware, async (req, res, next) => {
     });
 
     if (!order) {
-      return res.status(404).json({ success: false, error: { message: 'Order not found' } });
+      return notFound(res, 'Order not found');
     }
 
     // Security check: Only consumer (owner), farmer (seller), or delivery/admin can see invoice
@@ -422,7 +574,7 @@ router.get('/:id/invoice', authMiddleware, async (req, res, next) => {
     const hasPrivilege = ['admin', 'delivery'].includes(req.user.role);
 
     if (!isOwner && !isFarmerForOrder && !hasPrivilege) {
-      return res.status(403).json({ success: false, error: { message: 'Unauthorized access to invoice' } });
+      return forbidden(res, 'Unauthorized access to invoice');
     }
 
     const doc = new PDFDocument({ margin: 50 });
@@ -522,10 +674,6 @@ router.get('/:id/invoice', authMiddleware, async (req, res, next) => {
       resource: `Order:${order.id}`,
       ipAddress: req.ip,
     });
-
-  } catch (err) {
-    next(err);
-  }
-});
+}));
 
 module.exports = router;
