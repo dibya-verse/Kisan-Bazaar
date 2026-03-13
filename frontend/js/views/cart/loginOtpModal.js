@@ -1,15 +1,22 @@
 import { api } from '../../api.js';
 import { showToast } from '../../modal.js';
+import { navigateTo } from '../../router.js';
 
-export function openLoginOtpModal() {
+export function openLoginOtpModal(options = {}) {
+  const {
+    title = 'Login To Continue',
+    subtitle = 'Enter your mobile number and verify OTP to continue.',
+    showPartnerPathLink = false,
+  } = options;
+
   return new Promise((resolve, reject) => {
     const overlay = document.createElement('div');
     overlay.className = 'kb-login-overlay';
     overlay.innerHTML = `
       <div class="kb-login-modal" role="dialog" aria-modal="true" aria-label="Login to continue">
         <button type="button" class="kb-login-close" aria-label="Close">✕</button>
-        <h3 class="kb-login-title">Login To Continue</h3>
-        <p class="kb-login-subtitle">Enter your mobile number and verify OTP to place your order.</p>
+        <h3 class="kb-login-title">${title}</h3>
+        <p class="kb-login-subtitle">${subtitle}</p>
 
         <div class="kb-login-field">
           <label for="kb-login-phone">Mobile Number</label>
@@ -25,6 +32,12 @@ export function openLoginOtpModal() {
           </div>
           <button type="button" class="kb-login-verify">Verify & Login</button>
         </div>
+
+        ${showPartnerPathLink ? `
+          <div class="kb-login-partner-row">
+            <button type="button" class="kb-login-partner-link">Farmer / Delivery / Admin Login</button>
+          </div>
+        ` : ''}
       </div>
     `;
 
@@ -42,6 +55,12 @@ export function openLoginOtpModal() {
     const otpInput = overlay.querySelector('#kb-login-otp');
 
     closeBtn?.addEventListener('click', close);
+    overlay.querySelector('.kb-login-partner-link')?.addEventListener('click', () => {
+      overlay.remove();
+      document.body.style.overflow = '';
+      navigateTo('#/login-partner');
+      reject(new Error('LOGIN_CANCELLED'));
+    });
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) close();
     });
@@ -95,6 +114,7 @@ export function openLoginOtpModal() {
 
         api.setToken(data.token);
         api.setStoredUser(data.user);
+        window.dispatchEvent(new CustomEvent('kb-auth-changed'));
 
         overlay.remove();
         document.body.style.overflow = '';

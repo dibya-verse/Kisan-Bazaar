@@ -57,7 +57,7 @@ export function renderLanding(container, ctx) {
         <p>Skip supermarkets. Support local farmers. Get fresh, stay healthy.</p>
         <div class="landing-cta-actions">
           <button type="button" class="landing-btn landing-btn-primary" data-nav="#/browse">Shop Now</button>
-          <button type="button" class="landing-btn landing-btn-secondary" data-nav="#/login?tab=register&role=farmer">Register as Farmer</button>
+          <button type="button" class="landing-btn landing-btn-secondary" data-nav="#/register-partner?role=farmer">Register as Farmer</button>
         </div>
       </section>
 

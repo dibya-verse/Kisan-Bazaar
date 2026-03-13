@@ -153,6 +153,9 @@ a {
   font-weight: 700;
   color: var(--kb-text);
   padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
 }
 
 .kb-login-link:hover {

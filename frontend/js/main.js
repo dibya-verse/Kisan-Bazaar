@@ -20,6 +20,10 @@ const ROUTES = {
   '': renderLanding,
   '/': renderLanding,
   '/login': renderLogin,
+  '/login-consumer': renderLogin,
+  '/login-partner': renderLogin,
+  '/register-consumer': renderLogin,
+  '/register-partner': renderLogin,
   '/browse': renderBrowse,
   '/orders': renderOrders,
   '/profile': renderProfile,
@@ -33,6 +37,10 @@ const TITLES = {
   '': 'KisanBazaar — Farm Fresh, Direct to You',
   '/': 'KisanBazaar — Farm Fresh, Direct to You',
   '/login': 'KisanBazaar — Login / Register',
+  '/login-consumer': 'KisanBazaar — Consumer Login',
+  '/login-partner': 'KisanBazaar — Partner Login',
+  '/register-consumer': 'KisanBazaar — Consumer Registration',
+  '/register-partner': 'KisanBazaar — Partner Onboarding',
   '/browse': 'KisanBazaar — Browse',
   '/cart': 'KisanBazaar — Your Cart',
   '/orders': 'KisanBazaar — My Orders',
@@ -44,7 +52,28 @@ const TITLES = {
 
 let currentUnmount = null;
 
-const FARMER_ONLY_PATHS = ['/farmer'];
+const PUBLIC_PATHS = new Set([
+  '', '/', '/browse', '/cart', '/login', '/login-consumer', '/login-partner', '/register-consumer', '/register-partner'
+]);
+const ROLE_ALLOWED_PATHS = {
+  consumer: new Set(['', '/', '/browse', '/cart', '/orders', '/profile', '/login', '/login-consumer', '/register-consumer']),
+  farmer: new Set(['', '/', '/farmer', '/profile', '/login', '/login-partner', '/register-partner']),
+  delivery: new Set(['', '/', '/delivery', '/profile', '/login', '/login-partner', '/register-partner']),
+  admin: new Set(['', '/', '/admin', '/profile', '/delivery', '/farmer', '/login', '/login-partner', '/register-partner']),
+};
+
+function getDefaultPathByRole(user) {
+  if (!user) return '#/browse';
+  if (user.role === 'farmer') return '#/farmer';
+  if (user.role === 'delivery') return '#/delivery';
+  if (user.role === 'admin') return '#/admin';
+  return '#/browse';
+}
+
+function getLoginPathForTarget(pathKey) {
+  if (['/farmer', '/delivery', '/admin'].includes(pathKey)) return '#/login-partner';
+  return '#/login-consumer';
+}
 
 async function run() {
   const { path, params } = getRoute();
@@ -73,27 +102,28 @@ async function run() {
 
   // Dynamic Root Redirect
   if (pathKey === '' || pathKey === '/') {
-    if (isLoggedIn && user) {
-      if (user.role === 'farmer') { navigateTo('#/farmer'); return hideSpinnerAndReturn(); }
-      else if (user.role === 'admin') { navigateTo('#/admin'); return hideSpinnerAndReturn(); }
-      if (user.role === 'delivery') { navigateTo('#/delivery'); return hideSpinnerAndReturn(); }
-      navigateTo('#/browse');
-      return hideSpinnerAndReturn();
-    } else {
-      navigateTo('#/browse');
-      return hideSpinnerAndReturn();
-    }
+    navigateTo(getDefaultPathByRole(user));
+    return hideSpinnerAndReturn();
   }
 
-  // Auth Guards
-  if (pathKey === '/login' && isLoggedIn) {
-    navigateTo('#/'); return hideSpinnerAndReturn();
+  // Explicit split login entry points.
+  if (pathKey === '/login') {
+    navigateTo(isLoggedIn ? getDefaultPathByRole(user) : '#/login-consumer');
+    return hideSpinnerAndReturn();
   }
 
-  const requiresAuth = ['/orders', '/profile', '/farmer', '/delivery', '/admin'];
-  if (requiresAuth.includes(pathKey) && !isLoggedIn) {
+  if (
+    (pathKey === '/login-consumer' || pathKey === '/login-partner' || pathKey === '/register-consumer' || pathKey === '/register-partner')
+    && isLoggedIn
+  ) {
+    navigateTo(getDefaultPathByRole(user));
+    return hideSpinnerAndReturn();
+  }
+
+  if (!isLoggedIn && !PUBLIC_PATHS.has(pathKey)) {
     showToast('Please sign in to continue', 'info');
-    navigateTo('#/login'); return hideSpinnerAndReturn();
+    navigateTo(getLoginPathForTarget(pathKey));
+    return hideSpinnerAndReturn();
   }
 
   if (isLoggedIn && user?.role === 'consumer' && hasGuestItems()) {
@@ -104,37 +134,18 @@ async function run() {
     }
   }
 
-  // Cross-Role Blocking
+  // Strict role-isolated route access.
   if (isLoggedIn && user) {
-    if (user.role === 'farmer') {
-      const forbidden = ['/cart', '/orders', '/delivery'];
-      if (forbidden.includes(pathKey)) {
-        showToast('Area restricted for farmers.', 'error');
-        navigateTo('#/farmer'); return hideSpinnerAndReturn();
-      }
-    } else if (user.role === 'delivery') {
-      const forbidden = ['/browse', '/cart', '/orders', '/farmer'];
-      if (forbidden.includes(pathKey)) {
-        showToast('Area restricted for delivery partners.', 'error');
-        navigateTo('#/delivery'); return hideSpinnerAndReturn();
-      }
-    } else if (user.role === 'consumer') {
-      const forbidden = ['/farmer', '/delivery', '/admin'];
-      if (forbidden.includes(pathKey)) {
-        showToast('Access denied.', 'error');
-        navigateTo('#/browse'); return hideSpinnerAndReturn();
-      }
-    } else if (user.role === 'admin') {
-      const forbidden = ['/cart'];
-      if (forbidden.includes(pathKey)) {
-        showToast('Access denied.', 'error');
-        navigateTo('#/admin'); return hideSpinnerAndReturn();
-      }
+    const allowed = ROLE_ALLOWED_PATHS[user.role] || new Set(['/browse', '/profile']);
+    if (!allowed.has(pathKey)) {
+      showToast('Access denied for your account type.', 'error');
+      navigateTo(getDefaultPathByRole(user));
+      return hideSpinnerAndReturn();
     }
   }
 
   const nav = document.getElementById('app-nav');
-  if (nav) renderNav(nav);
+  if (nav) renderNav(nav, { path: pathKey, user });
   
   const render = ROUTES[pathKey] || (pathKey ? renderNotFound : ROUTES['/']);
   document.title = TITLES[pathKey] || 'KisanBazaar — Marketplace';
@@ -158,11 +169,11 @@ async function run() {
   
   if (currentUnmount) { currentUnmount(); currentUnmount = null; }
 
-  const ctx = { navigateTo, params };
+  const ctx = { navigateTo, params, path: pathKey, user };
   const unmount = await render(contentEl, ctx);
   if (typeof unmount === 'function') currentUnmount = unmount;
   
-  renderNav(navEl);
+  renderNav(navEl, { path: pathKey, user });
 }
 
 window.addEventListener('hashchange', () => {

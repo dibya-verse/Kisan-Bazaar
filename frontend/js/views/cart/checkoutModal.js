@@ -1,6 +1,5 @@
 import { api } from '../../api.js';
 import { showToast } from '../../modal.js';
-import { navigateTo } from '../../router.js';
 
 function slotLabel(slot) {
   const date = new Date(slot.slotDate);
@@ -21,8 +20,32 @@ export async function openCheckoutModal({ cart, onPlaced }) {
       </div>
       <div class="p-6 space-y-5">
         <div>
-          <label class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Delivery Address</label>
+          <div class="flex items-center justify-between mb-2">
+            <label class="block text-[10px] font-black text-gray-400 uppercase tracking-widest">Delivery Address</label>
+            <button type="button" id="checkout-add-address-toggle" class="text-[10px] font-black text-green-600 uppercase tracking-widest border-none bg-transparent cursor-pointer">+ Add New</button>
+          </div>
           <select id="checkout-address" class="w-full border border-gray-200 rounded-xl px-3 py-3 text-sm outline-none"></select>
+          <form id="checkout-inline-address" class="hidden mt-3 space-y-2 p-3 bg-gray-50 rounded-xl border border-gray-100">
+            <div class="grid grid-cols-2 gap-2">
+              <input name="label" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="Label (Home)" value="Home" />
+              <input name="fullName" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="Full name" required />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <input name="phoneNumber" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="Phone" required />
+              <input name="houseNumber" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="House no." />
+            </div>
+            <input name="addressLine" class="w-full border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="Area / Street" required />
+            <div class="grid grid-cols-3 gap-2">
+              <input name="city" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="City" required />
+              <input name="state" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="State" value="Odisha" required />
+              <input name="pincode" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="Pincode" required />
+            </div>
+            <label class="flex items-center gap-2 text-[11px] text-gray-600">
+              <input type="checkbox" name="isDefault" class="accent-green-600" checked />
+              Set as default address
+            </label>
+            <button type="submit" class="w-full bg-gray-900 text-white py-2.5 rounded-lg font-black text-[10px] uppercase tracking-widest border-none cursor-pointer">Save Address</button>
+          </form>
         </div>
         <div>
           <label class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Payment Method</label>
@@ -52,6 +75,31 @@ export async function openCheckoutModal({ cart, onPlaced }) {
   const addressEl = overlay.querySelector('#checkout-address');
   const paymentEl = overlay.querySelector('#checkout-payment');
   const slotEl = overlay.querySelector('#checkout-slot');
+  const addAddressBtn = overlay.querySelector('#checkout-add-address-toggle');
+  const inlineAddressForm = overlay.querySelector('#checkout-inline-address');
+
+  const fillAddressOptions = (addresses = []) => {
+    addressEl.innerHTML = addresses.length > 0
+      ? addresses.map((a) => `<option value="${a.id}">${a.label || 'Address'} • ${a.addressLine}, ${a.city}</option>`).join('')
+      : '<option value="">No address yet</option>';
+  };
+
+  async function createInlineAddress(formData) {
+    const raw = Object.fromEntries(formData.entries());
+    const payload = {
+      label: raw.label || 'Home',
+      fullName: raw.fullName,
+      phoneNumber: raw.phoneNumber,
+      addressLine: raw.addressLine,
+      houseNumber: raw.houseNumber || null,
+      city: raw.city,
+      state: raw.state || 'Odisha',
+      pincode: raw.pincode,
+      isDefault: formData.get('isDefault') === 'on',
+    };
+    const { data } = await api.profile.addresses.add(payload);
+    return data;
+  }
 
   try {
     const [addressesRes, paymentsRes, slotsRes] = await Promise.all([
@@ -64,16 +112,11 @@ export async function openCheckoutModal({ cart, onPlaced }) {
     const payments = paymentsRes?.data || [];
     const slots = (slotsRes?.data || []).filter((s) => s.isAvailable);
 
+    fillAddressOptions(addresses);
     if (addresses.length === 0) {
-      showToast('Please add an address first', 'error');
-      close();
-      navigateTo('#/profile');
-      return;
+      inlineAddressForm.classList.remove('hidden');
+      showToast('Add address to continue');
     }
-
-    addressEl.innerHTML = addresses
-      .map((a) => `<option value="${a.id}">${a.label || 'Address'} • ${a.addressLine}, ${a.city}</option>`)
-      .join('');
 
     paymentEl.innerHTML = [
       '<option value="">Cash on Delivery</option>',
@@ -94,10 +137,40 @@ export async function openCheckoutModal({ cart, onPlaced }) {
     return;
   }
 
+  addAddressBtn?.addEventListener('click', () => {
+    inlineAddressForm?.classList.toggle('hidden');
+  });
+
+  inlineAddressForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = inlineAddressForm.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      await createInlineAddress(new FormData(inlineAddressForm));
+      const { data: addresses } = await api.profile.addresses.list();
+      fillAddressOptions(addresses || []);
+      if ((addresses || []).length > 0) {
+        addressEl.value = addresses[0].id;
+      }
+      inlineAddressForm.reset();
+      inlineAddressForm.classList.add('hidden');
+      showToast('Address saved');
+    } catch (err) {
+      showToast(err.message || 'Failed to save address', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   overlay.querySelector('#checkout-place')?.addEventListener('click', async () => {
     const addressId = addressEl.value;
     const paymentMethodId = paymentEl.value || undefined;
     const deliverySlotId = slotEl.value || undefined;
+
+    if (!addressId) {
+      showToast('Select or add address first', 'error');
+      return;
+    }
 
     try {
       const result = await api.orders.create({

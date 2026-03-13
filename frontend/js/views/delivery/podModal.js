@@ -3,6 +3,7 @@ import { showToast } from '../../modal.js';
 import { icons } from '../../utils/icons.js';
 
 export function openPodVerificationModal(order, onDone) {
+  const isCod = !order?.paymentMethodId;
   const modal = document.createElement('div');
   modal.className = 'fixed inset-0 z-[300] bg-gray-900/40 backdrop-blur-xl flex items-center justify-center p-6 fade-in';
   modal.innerHTML = `
@@ -24,6 +25,13 @@ export function openPodVerificationModal(order, onDone) {
           <input type="text" id="otp-input" maxlength="6" class="w-full text-center text-3xl font-black tracking-[0.5em] py-4 bg-gray-50 border-2 border-gray-100 rounded-2xl focus:border-green-600 outline-none transition-all" placeholder="••••••"/>
         </div>
 
+        <div class="cod-wrap hidden mb-6 p-3 bg-amber-50 border border-amber-100 rounded-xl">
+          <label class="flex items-center gap-2 text-[11px] font-bold text-amber-800">
+            <input type="checkbox" id="cod-collected" class="accent-amber-600" />
+            COD cash collected (₹${order?.total || 0})
+          </label>
+        </div>
+
         <button type="button" id="confirm-otp" class="w-full bg-green-600 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl hover:bg-green-700 transition-all hidden">Complete Fulfillment</button>
         <button type="button" id="cancel-otp" class="mt-4 text-gray-400 font-black text-[10px] uppercase tracking-widest hover:text-gray-900 transition-all border-none bg-transparent cursor-pointer">Go Back</button>
       </div>
@@ -40,7 +48,9 @@ export function openPodVerificationModal(order, onDone) {
   const uploadArea = modal.querySelector('.upload-area');
   const fileInput = modal.querySelector('#pod-upload-input');
   const otpWrap = modal.querySelector('.otp-wrap');
+  const codWrap = modal.querySelector('.cod-wrap');
   const confirmBtn = modal.querySelector('#confirm-otp');
+  const codCollectedInput = modal.querySelector('#cod-collected');
 
   uploadArea.addEventListener('click', () => fileInput.click());
 
@@ -63,6 +73,7 @@ export function openPodVerificationModal(order, onDone) {
         <p class="text-xs font-black text-green-600 uppercase tracking-widest">Photo Captured</p>
       `;
       otpWrap.classList.remove('hidden');
+      if (isCod) codWrap?.classList.remove('hidden');
       confirmBtn.classList.remove('hidden');
     } catch (err) {
       showToast('Photo upload failed', 'error');
@@ -80,11 +91,21 @@ export function openPodVerificationModal(order, onDone) {
       showToast('Proof of delivery is required', 'error');
       return;
     }
+    if (isCod && !codCollectedInput?.checked) {
+      showToast('Please confirm COD cash collection', 'error');
+      return;
+    }
 
     confirmBtn.disabled = true;
     confirmBtn.innerHTML = '<span class="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>';
 
     try {
+      if (isCod) {
+        await api.orders.updateAssignment(order.id, {
+          status: 'out_for_delivery',
+          notes: `COD_COLLECTED:₹${order?.total || 0}`,
+        });
+      }
       await api.orders.verifyOtp(order.id, otp, podUrl);
       showToast('Fulfillment complete');
       close();
