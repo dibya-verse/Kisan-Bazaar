@@ -92,7 +92,7 @@ export function getCartDrawerTemplate() {
       <!-- Empty State -->
       <div id="cart-drawer-empty" class="hidden absolute inset-0 bg-white p-12 text-center z-50">
         <div class="flex flex-col items-center justify-center h-full">
-        <div class="w-32 h-32 bg-gray-50 rounded-[3rem] flex items-center justify-center mb-10 text-5xl shadow-inner animate-pulse">🛒</div>
+        <div class="w-32 h-32 bg-gray-50 rounded-[3rem] flex items-center justify-center mb-10 shadow-inner animate-pulse text-gray-300 [&_svg]:w-16 [&_svg]:h-16">${icons.cart}</div>
         <h3 class="text-2xl font-black text-gray-900 mb-2 tracking-tight">Your cart is empty</h3>
         <p class="text-sm text-gray-400 font-bold uppercase tracking-widest mb-10 leading-relaxed max-w-[200px]">Support local farmers by adding fresh produce.</p>
         <button id="cart-drawer-browse" class="bg-gray-900 text-white px-10 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-black hover:-translate-y-1 transition-all border-none shadow-xl">Start Shopping</button>

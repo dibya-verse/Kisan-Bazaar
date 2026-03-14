@@ -1,6 +1,7 @@
 import { api } from '../../api.js';
 import { showToast } from '../../modal.js';
 import { navigateTo } from '../../router.js';
+import { icons } from '../../utils/icons.js';
 
 /**
  * Normalise a raw Indian mobile number to a consistent format for lookup.
@@ -53,14 +54,14 @@ export function openLoginOtpModal(options = {}) {
     overlay.className = 'kb-login-overlay';
     overlay.innerHTML = `
       <div class="kb-login-modal" role="dialog" aria-modal="true" aria-label="Login to continue">
-        <button type="button" class="kb-login-close" aria-label="Close">✕</button>
+        <button type="button" class="kb-login-close" aria-label="Close">${icons.x}</button>
         <h3 class="kb-login-title">${title}</h3>
 
         <div id="kb-login-step1" class="kb-login-step">
           <p class="kb-login-subtitle">${subtitle}</p>
           <div class="kb-login-field">
             <label for="kb-login-phone">Mobile Number</label>
-            <input id="kb-login-phone" type="tel" placeholder="e.g. 9876543210" maxlength="15" inputmode="numeric" />
+            <input id="kb-login-phone" type="tel" placeholder="10-digit number only" maxlength="10" inputmode="numeric" pattern="[0-9]*" autocomplete="tel" />
           </div>
           <button type="button" class="kb-login-send">Send OTP</button>
         </div>
@@ -95,6 +96,31 @@ export function openLoginOtpModal(options = {}) {
     const verifyBtn = overlay.querySelector('.kb-login-verify');
     const resendBtn = overlay.querySelector('.kb-login-resend');
     const phoneInput = overlay.querySelector('#kb-login-phone');
+
+    // Restrict phone to 10 digits only; no letters or other characters
+    if (phoneInput) {
+      phoneInput.addEventListener('input', (e) => {
+        const raw = e.target.value.replace(/\D/g, '');
+        e.target.value = raw.slice(0, 10);
+      });
+      phoneInput.addEventListener('keypress', (e) => {
+        if (!/^\d$/.test(e.key) && !['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+          e.preventDefault();
+        }
+      });
+      phoneInput.addEventListener('paste', (e) => {
+        e.preventDefault();
+        let pasted = (e.clipboardData?.getData('text') || '').replace(/\D/g, '');
+        if (pasted.length === 12 && pasted.startsWith('91')) pasted = pasted.slice(2);
+        pasted = pasted.slice(0, 10);
+        const start = phoneInput.selectionStart ?? phoneInput.value.length;
+        const end = phoneInput.selectionEnd ?? start;
+        const before = phoneInput.value.slice(0, start).replace(/\D/g, '');
+        const after = phoneInput.value.slice(end).replace(/\D/g, '');
+        const combined = (before + pasted + after).replace(/\D/g, '').slice(0, 10);
+        phoneInput.value = combined;
+      });
+    }
 
     closeBtn?.addEventListener('click', close);
     overlay.querySelector('.kb-login-partner-link')?.addEventListener('click', () => {

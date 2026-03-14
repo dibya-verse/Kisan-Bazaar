@@ -188,6 +188,30 @@ router.post('/payments', authMiddleware, asyncHandler(async (req, res) => {
     res.status(201).json({ success: true, data: payment });
 }));
 
+// Update payment method (e.g. set default)
+router.patch('/payments/:id', authMiddleware, asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const { isDefault } = req.body;
+    const existing = await prisma.paymentMethod.findFirst({
+      where: { id, clientId: req.user.id }
+    });
+    if (!existing) return notFound(res, 'Payment method not found');
+    if (typeof isDefault === 'boolean') {
+      if (isDefault) {
+        await prisma.paymentMethod.updateMany({
+          where: { clientId: req.user.id, isDefault: true },
+          data: { isDefault: false }
+        });
+      }
+      const updated = await prisma.paymentMethod.update({
+        where: { id },
+        data: { isDefault }
+      });
+      return res.json({ success: true, data: updated });
+    }
+    res.json({ success: true, data: existing });
+}));
+
 // Delete a payment method
 router.delete('/payments/:id', authMiddleware, asyncHandler(async (req, res) => {
     const { id } = req.params;

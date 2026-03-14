@@ -4,7 +4,7 @@ export function getProfileLayout(user) {
   const isFarmer = user.role === 'farmer';
   const isDelivery = user.role === 'delivery';
   const isAdmin = user.role === 'admin';
-  const showAddressesPayments = user.role === 'consumer' || isAdmin;
+  const showAddressesPayments = user.role === 'consumer';
   const showMyOrdersLink = user.role === 'consumer' || isAdmin;
   const showDashboardLink = isFarmer || isAdmin;
   const showDeliveriesLink = isDelivery || isAdmin;
@@ -88,7 +88,8 @@ export function getProfileLayout(user) {
 
         <div class="mt-auto pt-8 border-t border-gray-100">
           <button id="logout-btn" class="w-full flex items-center justify-center gap-3 py-4 rounded-2xl border-2 border-red-50 text-red-500 font-black text-xs uppercase tracking-widest hover:bg-red-50 transition-all cursor-pointer">
-            ${icons.logout} Sign Out
+            <span class="inline-flex [&_svg]:w-5 [&_svg]:h-5">${icons.logout}</span>
+            Sign Out
           </button>
         </div>
       </aside>

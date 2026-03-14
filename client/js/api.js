@@ -227,6 +227,7 @@ api.profile = {
   payments: {
     list: () => api.get(EP.PROFILE.PAYMENTS),
     add: (body) => api.post(EP.PROFILE.PAYMENTS, body),
+    update: (id, body) => api.patch(`${EP.PROFILE.PAYMENTS}/${id}`, body),
     remove: (id) => api.delete(`${EP.PROFILE.PAYMENTS}/${id}`),
   },
 };

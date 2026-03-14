@@ -48,7 +48,7 @@ export function getOrdersLayoutTemplate(statusFilter = '') {
 
         <div id="auth-required" class="hidden text-center py-32 bg-white rounded-[3rem] border border-gray-100">
           <div class="flex flex-col items-center">
-            <div class="w-20 h-20 bg-gray-50 text-gray-300 rounded-full flex items-center justify-center mb-6 text-3xl">🔒</div>
+            <div class="w-20 h-20 bg-gray-50 text-gray-300 rounded-full flex items-center justify-center mb-6 [&_svg]:w-10 [&_svg]:h-10">${icons.lock}</div>
             <h3 class="text-2xl font-black text-gray-900">Private History</h3>
             <p class="text-gray-500 font-medium mb-8">Login to view your orders.</p>
             <button type="button" class="orders-nav-login bg-gray-900 text-white px-10 py-4 rounded-2xl font-black text-sm uppercase tracking-widest cursor-pointer border-none">Sign In</button>
@@ -237,7 +237,7 @@ export function getOrderDetailContentTemplate(order, itemsHtml, timelineHtml) {
       ${canDownloadInvoice ? `<button type="button" class="download-inv col-span-2 bg-gray-900 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-black transition-all">📄 Download Invoice</button>` : ''}
       ${canReturn ? `<button type="button" class="return-btn col-span-2 bg-white border-2 border-amber-100 text-amber-700 py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-amber-50 transition-all">↩ Request Return</button>` : ''}
       <button class="reorder-btn bg-white border-2 border-gray-100 text-gray-900 py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:border-gray-200 transition-all">🔄 Reorder</button>
-      ${order.status === 'pending' ? `<button class="cancel-btn bg-white border-2 border-red-50 text-red-500 py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-red-50 transition-all">✕ Cancel</button>` : ''}
+      ${order.status === 'pending' ? `<button class="cancel-btn bg-white border-2 border-red-50 text-red-500 py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-red-50 transition-all inline-flex items-center justify-center gap-2"><span class="inline-flex [&_svg]:w-4 [&_svg]:h-4">${icons.x}</span> Cancel</button>` : ''}
     </div>
   `;
 }

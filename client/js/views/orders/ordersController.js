@@ -4,6 +4,7 @@ import { navigateTo } from '../../router.js';
 import { requireAuth } from '../../hooks/session.js';
 import { runSafe } from '../../hooks/asyncAction.js';
 
+import { icons } from '../../utils/icons.js';
 import { getOrderDetailModalLayout, getOrderDetailContentTemplate, getReturnRequestModalTemplate } from './ordersTemplates.js';
 import { renderOrdersLayout, renderOrderCard } from './ordersLayout.js';
 
@@ -23,7 +24,7 @@ function buildTimeline(order) {
   if (order.status === 'cancelled') {
     return `
       <div class="flex gap-4">
-        <div class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] bg-red-100 text-red-500">✕</div>
+        <div class="w-6 h-6 rounded-full flex items-center justify-center bg-red-100 text-red-500 [&_svg]:w-3.5 [&_svg]:h-3.5">${icons.x}</div>
         <div class="flex-1 -mt-0.5">
           <p class="text-xs font-black text-red-500 uppercase tracking-widest">Cancelled</p>
           <p class="text-[10px] text-gray-400 font-bold mt-0.5">This order was cancelled</p>

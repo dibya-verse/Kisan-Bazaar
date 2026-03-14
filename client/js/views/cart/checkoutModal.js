@@ -1,5 +1,6 @@
 import { api } from '../../api.js';
 import { showToast } from '../../modal.js';
+import { icons } from '../../utils/icons.js';
 
 function slotLabel(slot) {
   const date = new Date(slot.slotDate);
@@ -24,7 +25,7 @@ export async function openCheckoutModal({ cart, onPlaced }) {
           <h3 class="kb-co-title">Checkout</h3>
           <p class="kb-co-subtitle">${(cart?.items?.length || 0)} item(s) · ₹${cart?.billDetails?.billTotal || 0} payable</p>
         </div>
-        <button type="button" class="kb-co-close" aria-label="Close">✕</button>
+        <button type="button" class="kb-co-close" aria-label="Close">${icons.x}</button>
       </div>
 
       <!-- Scrollable body -->
@@ -34,8 +35,8 @@ export async function openCheckoutModal({ cart, onPlaced }) {
         <section class="kb-co-section">
           <p class="kb-co-label">Fulfilment</p>
           <div class="kb-co-tabs" id="co-type-tabs">
-            <button type="button" class="kb-co-tab active" data-type="delivery">🏠 Delivery</button>
-            <button type="button" class="kb-co-tab" data-type="pickup">🏪 Store Pickup</button>
+            <button type="button" class="kb-co-tab active" data-type="delivery"><span class="kb-co-tab-icon">${icons.mapPin}</span> Delivery</button>
+            <button type="button" class="kb-co-tab" data-type="pickup"><span class="kb-co-tab-icon">${icons.box}</span> Store Pickup</button>
           </div>
         </section>
 
