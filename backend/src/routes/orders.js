@@ -4,6 +4,7 @@ const { authMiddleware, requireRole } = require('../middleware/auth');
 const { logAction } = require('../utils/audit');
 const { prisma } = require('../lib/prisma');
 const { asyncHandler, errorResponse, validationError, notFound, forbidden } = require('../utils/http');
+const { computeCharges } = require('../utils/platformFees');
 
 const router = express.Router();
 
@@ -29,7 +30,7 @@ function getOrderWhere(req) {
       },
     };
   }
-  return { userId: req.user.id };
+  return { clientId: req.user.id };
 }
 
 router.get('/', authMiddleware, asyncHandler(async (req, res) => {
@@ -46,7 +47,7 @@ router.get('/', authMiddleware, asyncHandler(async (req, res) => {
       paymentMethod: true,
       deliverySlot: true,
       assignment: { include: { deliveryPartner: { select: { id: true, firstName: true, lastName: true, phone: true } } } },
-      user: { select: { id: true, firstName: true, lastName: true, phone: true, location: true } },
+      client: { select: { id: true, firstName: true, lastName: true, phone: true, location: true } },
     };
     const [list, total] = await Promise.all([
       prisma.order.findMany({
@@ -103,7 +104,7 @@ router.get('/:id', authMiddleware, asyncHandler(async (req, res) => {
         paymentMethod: true,
         deliverySlot: true,
         assignment: { include: { deliveryPartner: { select: { id: true, firstName: true, lastName: true, phone: true } } } },
-        user: { select: { id: true, firstName: true, lastName: true, email: true, phone: true, location: true } },
+        client: { select: { id: true, firstName: true, lastName: true, phone: true, location: true } },
       },
     });
     if (!order) return notFound(res, 'Order not found');
@@ -119,43 +120,58 @@ function getItemStock(item) {
 }
 
 router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (req, res) => {
-    const { couponCode, addressId, paymentMethodId, deliverySlotId, orderType: rawOrderType } = req.body || {};
+    const { couponCode, addressId, paymentMethodId, deliverySlotId, orderType: rawOrderType, deliveryDetails } = req.body || {};
     const orderType = ['delivery', 'pickup', 'pos'].includes(rawOrderType) ? rawOrderType : 'delivery';
 
     let shippingAddressId = null;
     let orderPaymentMethodId = null;
-    if (orderType === 'delivery' && addressId) {
-      const addr = await prisma.address.findFirst({ where: { id: addressId, userId: req.user.id } });
-      if (!addr) {
-        return validationError(res, 'Invalid or unauthorized delivery address');
+    if (orderType === 'delivery') {
+      if (addressId) {
+        // Use a pre-saved address
+        const addr = await prisma.address.findFirst({ where: { id: addressId, clientId: req.user.id } });
+        if (!addr) {
+          return validationError(res, 'Invalid or unauthorized delivery address');
+        }
+        shippingAddressId = addr.id;
+      } else if (deliveryDetails && deliveryDetails.fullName && deliveryDetails.phoneNumber && deliveryDetails.addressLine && deliveryDetails.city && deliveryDetails.pincode) {
+        // Create an inline address for this order (optionally stays in DB for future use)
+        const created = await prisma.address.create({
+          data: {
+            clientId: req.user.id,
+            label: deliveryDetails.label || 'Checkout Address',
+            fullName: deliveryDetails.fullName,
+            phoneNumber: deliveryDetails.phoneNumber,
+            houseNumber: deliveryDetails.houseNumber || null,
+            addressLine: deliveryDetails.addressLine,
+            landmark: deliveryDetails.landmark || null,
+            city: deliveryDetails.city,
+            state: deliveryDetails.state || 'Odisha',
+            pincode: deliveryDetails.pincode,
+            isDefault: false,
+          },
+        });
+        shippingAddressId = created.id;
+      } else {
+        return validationError(res, 'Delivery address or delivery details are required for delivery orders');
       }
-      shippingAddressId = addr.id;
     }
+
     if (paymentMethodId) {
-      const pm = await prisma.paymentMethod.findFirst({ where: { id: paymentMethodId, userId: req.user.id } });
-      if (!pm) {
-        return validationError(res, 'Invalid or unauthorized payment method');
-      }
+      const pm = await prisma.paymentMethod.findFirst({ where: { id: paymentMethodId, clientId: req.user.id } });
+      if (!pm) { return validationError(res, 'Invalid or unauthorized payment method'); }
       orderPaymentMethodId = pm.id;
     }
 
     let orderDeliverySlotId = null;
     if (orderType === 'delivery' && deliverySlotId) {
       const slot = await prisma.deliverySlot.findUnique({ where: { id: deliverySlotId } });
-      if (!slot || !slot.isActive) {
-        return validationError(res, 'Invalid delivery slot');
-      }
-      if (slot.currentOrders >= slot.maxOrders) {
-        return validationError(res, 'Selected delivery slot is full');
-      }
+      if (!slot || !slot.isActive) { return validationError(res, 'Invalid delivery slot'); }
+      if (slot.currentOrders >= slot.maxOrders) { return validationError(res, 'Selected delivery slot is full'); }
       orderDeliverySlotId = slot.id;
-    }
-    if (orderType === 'delivery' && !shippingAddressId) {
-      return validationError(res, 'Delivery address is required for delivery orders');
     }
 
     const cart = await prisma.cart.findUnique({
-      where: { userId: req.user.id },
+      where: { clientId: req.user.id },
       include: { items: { include: { product: true, variant: true } } },
     });
     if (!cart || cart.items.length === 0) {
@@ -185,8 +201,7 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
       }
     }
 
-    const handlingCharge = cart.items.length > 0 ? 5 : 0;
-    const deliveryCharge = orderType === 'delivery' && subtotalForCoupon > 0 && subtotalForCoupon < 500 ? 15 : 0;
+    const { handlingCharge, deliveryCharge } = await computeCharges(subtotalForCoupon, cart.items.length, orderType);
     let total = subtotalForCoupon - discountAmount + handlingCharge + deliveryCharge;
     if (total < 0) total = 0;
 
@@ -226,7 +241,7 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
 
       const o = await tx.order.create({
         data: {
-          userId: req.user.id,
+          clientId: req.user.id,
           status: 'pending',
           orderType,
           total,
@@ -260,7 +275,7 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
         });
       }
       await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
-      await tx.cart.update({ where: { id: cart.id }, data: { couponCode: null } });
+      await tx.cart.update({ where: { clientId: req.user.id }, data: { couponCode: null } });
       if (appliedCouponId) {
         await tx.coupon.update({
           where: { id: appliedCouponId },
@@ -305,7 +320,7 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
 
     // Audit Log
     await logAction({
-      userId: req.user.id,
+      clientId: req.user.id,
       action: 'CREATE_ORDER',
       resource: `Order:${order.id}`,
       details: { total, itemCount: cart.items.length },
@@ -428,53 +443,99 @@ router.patch('/:id', authMiddleware, asyncHandler(async (req, res) => {
     if (!order) return notFound(res, 'Order not found');
 
     const { status } = req.body;
-    const allowed = ['pending', 'accepted', 'dispatched', 'delivered', 'cancelled'];
-    if (!status || !allowed.includes(status)) {
-      return validationError(res, 'status must be one of: ' + allowed.join(', '));
+
+    // ── All valid terminal/intermediate statuses ──────────────────────────
+    const ALL_STATUSES = ['pending', 'accepted', 'dispatched', 'out_for_delivery', 'delivered', 'cancelled'];
+    if (!status || !ALL_STATUSES.includes(status)) {
+      return validationError(res, `status must be one of: ${ALL_STATUSES.join(', ')}`);
     }
 
-    // Role-Based State Machine Validation
     if (status === 'delivered') {
-      return forbidden(res, 'Use the /verify-otp endpoint to mark an order as delivered');
+      return forbidden(res, 'Use POST /:id/verify-otp to mark an order as delivered');
     }
 
-    if (req.user.role === 'consumer' && order.userId === req.user.id) {
-      if (order.status !== 'pending' && status === 'cancelled') {
-        return validationError(res, 'Can only cancel pending orders');
-      }
-      if (status !== 'cancelled') {
-        return forbidden(res, 'Consumers can only cancel');
-      }
-    } else if (req.user.role === 'farmer') {
+    // ── Role-based state machine ──────────────────────────────────────────
+    const role = req.user.role;
+
+    if (role === 'consumer') {
+      if (status !== 'cancelled') return forbidden(res, 'Consumers can only cancel their own orders');
+      if (order.status !== 'pending') return validationError(res, 'Orders can only be cancelled while pending');
+    }
+
+    if (role === 'farmer') {
       const isOwner = order.items.some(i => i.product.farmerId === req.user.id);
-      if (!isOwner && req.user.role !== 'admin') {
-         return forbidden(res, 'You do not own this order');
-      }
+      if (!isOwner) return forbidden(res, 'You do not own items in this order');
 
-      // Valid Farmer Transitions
-      const validTransitions = {
-        'pending': ['accepted', 'cancelled'],
-        'accepted': ['dispatched', 'cancelled'],
-        'dispatched': ['cancelled'],
+      const farmerTransitions = {
+        pending:    ['accepted', 'cancelled'],
+        accepted:   ['dispatched', 'cancelled'],
+        dispatched: ['cancelled'],
       };
-      const allowedNext = validTransitions[order.status] || [];
-      if (!allowedNext.includes(status)) {
-         return validationError(res, `Cannot transition order from ${order.status} to ${status}`);
+      const allowed = farmerTransitions[order.status] || [];
+      if (!allowed.includes(status)) {
+        return validationError(res, `Cannot move order from "${order.status}" to "${status}"`);
       }
     }
 
-    const data = { status };
-    if (status === 'dispatched') {
-      if (!order.assignment) {
-        return validationError(res, 'Assign a delivery partner before dispatch');
+    if (role === 'delivery') {
+      // Delivery partners can only move their assigned orders forward
+      if (order.assignment?.deliveryPartnerId !== req.user.id) {
+        return forbidden(res, 'This order is not assigned to you');
       }
+      const deliveryTransitions = {
+        dispatched:        ['out_for_delivery'],
+        out_for_delivery:  [], // must use /verify-otp for delivered
+      };
+      const allowed = deliveryTransitions[order.status] || [];
+      if (!allowed.includes(status)) {
+        return validationError(res, `Cannot move order from "${order.status}" to "${status}"`);
+      }
+    }
+
+    // ── Build update payload ──────────────────────────────────────────────
+    const data = { status };
+
+    if (status === 'accepted') {
+      data.acceptedAt = new Date();
+    }
+
+    if (status === 'dispatched') {
+      // Auto-assign delivery partner if not already assigned
+      let hasAssignment = !!order.assignment;
+      if (!hasAssignment) {
+        const deliveryPartners = await prisma.user.findMany({
+          where: { role: 'delivery', isVerified: true },
+          select: { id: true },
+        });
+        if (deliveryPartners.length > 0) {
+          const assignmentCounts = await Promise.all(
+            deliveryPartners.map(u =>
+              prisma.orderAssignment.count({
+                where: { deliveryPartnerId: u.id, status: { in: ['assigned', 'accepted', 'picked_up', 'out_for_delivery'] } },
+              })
+            )
+          );
+          const sorted = deliveryPartners
+            .map((u, i) => ({ id: u.id, count: assignmentCounts[i] }))
+            .sort((a, b) => a.count - b.count);
+          const chosen = sorted[0];
+          await prisma.orderAssignment.create({
+            data: { orderId: order.id, deliveryPartnerId: chosen.id, status: 'assigned' },
+          });
+          hasAssignment = true;
+        } else {
+          // Assignment skipped: no partners available
+        }
+      }
+
+      // Generate delivery OTP valid for 24 hours
       const otp = Math.floor(100000 + Math.random() * 900000).toString();
       data.otp = otp;
-      data.otpExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+      data.otpExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
       data.dispatchDate = new Date();
-      console.log(`[SYSTEM] Delivery OTP generated for Order ${order.id}`);
     }
 
+    // ── Transaction: cancel → restore stock ──────────────────────────────
     const updated = await prisma.$transaction(async (tx) => {
       if (status === 'cancelled' && order.status !== 'cancelled') {
         for (const item of order.items) {
@@ -490,22 +551,30 @@ router.patch('/:id', authMiddleware, asyncHandler(async (req, res) => {
             });
           }
         }
+        // Release delivery slot capacity if any
+        if (order.deliverySlotId) {
+          await tx.deliverySlot.update({
+            where: { id: order.deliverySlotId },
+            data: { currentOrders: { decrement: 1 } },
+          }).catch(() => {}); // non-fatal
+        }
       }
-      return await tx.order.update({
+
+      return tx.order.update({
         where: { id: req.params.id },
         data,
         include: {
           items: { include: { product: { include: { category: true } } } },
           appliedCoupon: true,
+          shippingAddress: true,
           assignment: { include: { deliveryPartner: { select: { id: true, firstName: true, lastName: true, phone: true } } } },
           deliverySlot: true,
         },
       });
     });
-    
-    // Audit Log
+
     await logAction({
-      userId: req.user.id,
+      [role === 'consumer' ? 'clientId' : 'userId']: req.user.id,
       action: 'UPDATE_ORDER_STATUS',
       resource: `Order:${order.id}`,
       details: { from: order.status, to: status },
@@ -526,8 +595,10 @@ router.post('/:id/verify-otp', authMiddleware, requireRole('delivery', 'admin'),
     });
 
     if (!order) return notFound(res, 'Order not found');
-    if (order.status !== 'dispatched') return validationError(res, 'Order is not in dispatched state');
-    
+    // Accept OTP verify from dispatched OR out_for_delivery
+    if (!['dispatched', 'out_for_delivery'].includes(order.status)) {
+      return validationError(res, 'Order must be dispatched or out for delivery to verify OTP');
+    }
     if (order.assignment && req.user.role === 'delivery' && order.assignment.deliveryPartnerId !== req.user.id) {
       return forbidden(res, 'This order is assigned to another delivery partner');
     }
@@ -567,7 +638,7 @@ router.post('/:id/verify-otp', authMiddleware, requireRole('delivery', 'admin'),
       // Audit Log inside transaction
       await tx.auditLog.create({
         data: {
-          userId: req.user.id,
+          [req.user.role === 'consumer' ? 'clientId' : 'userId']: req.user.id,
           action: 'VERIFY_DELIVERY_OTP',
           resource: `Order:${order.id}`,
           details: JSON.stringify({ proofOfDeliveryUrl }),
@@ -580,7 +651,7 @@ router.post('/:id/verify-otp', authMiddleware, requireRole('delivery', 'admin'),
 
     // Audit Log
     await logAction({
-      userId: req.user.id,
+      [req.user.role === 'consumer' ? 'clientId' : 'userId']: req.user.id,
       action: 'VERIFY_DELIVERY_OTP',
       resource: `Order:${order.id}`,
       ipAddress: req.ip,
@@ -597,7 +668,7 @@ router.get('/:id/invoice', authMiddleware, asyncHandler(async (req, res) => {
     const order = await prisma.order.findUnique({
       where: { id: req.params.id },
       include: {
-        user: true,
+        client: true,
         shippingAddress: true,
         items: {
           include: {
@@ -612,13 +683,24 @@ router.get('/:id/invoice', authMiddleware, asyncHandler(async (req, res) => {
       return notFound(res, 'Order not found');
     }
 
-    // Security check: Only consumer (owner), farmer (seller), or delivery/admin can see invoice
-    const isOwner = order.userId === req.user.id;
+    const role = req.user.role;
+    const isOwner = order.clientId === req.user.id;
     const isFarmerForOrder = order.items.some(item => item.product.farmerId === req.user.id);
-    const hasPrivilege = ['admin', 'delivery'].includes(req.user.role);
+    const hasPrivilege = ['admin', 'delivery'].includes(role);
 
     if (!isOwner && !isFarmerForOrder && !hasPrivilege) {
       return forbidden(res, 'Unauthorized access to invoice');
+    }
+
+    // Consumer: invoice available from 'accepted' (confirms order is being processed)
+    const CONSUMER_INVOICE_STATES = ['accepted', 'dispatched', 'out_for_delivery', 'delivered'];
+    if (isOwner && !hasPrivilege && !CONSUMER_INVOICE_STATES.includes(order.status)) {
+      return validationError(res, 'Invoice is not yet available. It will be ready once the order is accepted by the farmer.');
+    }
+
+    // Farmer: invoice available only after 'delivered' (earnings finalized)
+    if (isFarmerForOrder && !hasPrivilege && !isOwner && order.status !== 'delivered') {
+      return validationError(res, 'Farmer invoice is available only after the order is delivered.');
     }
 
     const doc = new PDFDocument({ margin: 50 });
@@ -649,16 +731,16 @@ router.get('/:id/invoice', authMiddleware, asyncHandler(async (req, res) => {
     const billTo = order.shippingAddress
       ? {
           name: order.shippingAddress.fullName,
-          email: order.user.email,
+          email: `${order.client.phone}@kisanbazaar.com`, // fallback for phone-only client
           phone: order.shippingAddress.phoneNumber,
           line1: order.shippingAddress.addressLine,
           line2: `${order.shippingAddress.city}, ${order.shippingAddress.state} - ${order.shippingAddress.pincode}`,
         }
       : {
-          name: `${order.user.firstName} ${order.user.lastName}`,
-          email: order.user.email,
-          phone: order.user.phone || '',
-          line1: order.user.location || '',
+          name: order.client.firstName ? `${order.client.firstName} ${order.client.lastName || ''}` : 'Customer',
+          email: `${order.client.phone}@kisanbazaar.com`,
+          phone: order.client.phone || '',
+          line1: order.client.location || '',
         };
     doc.fontSize(12).font('Helvetica-Bold').text('BILL TO', 350, startY);
     doc.fontSize(10).font('Helvetica').text(billTo.name, 350, doc.y + 2);
@@ -713,7 +795,7 @@ router.get('/:id/invoice', authMiddleware, asyncHandler(async (req, res) => {
 
     // Audit Log for Invoice Download
     await logAction({
-      userId: req.user.id,
+      [req.user.role === 'consumer' ? 'clientId' : 'userId']: req.user.id,
       action: 'DOWNLOAD_INVOICE',
       resource: `Order:${order.id}`,
       ipAddress: req.ip,

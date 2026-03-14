@@ -6,7 +6,7 @@ import { createProductCard } from '../../components/ProductCard.js';
 import { addGuestItem, getGuestCartSummary } from '../../utils/guestCart.js';
 import { navigateTo } from '../../router.js';
 
-import { getEmptyWishlistTemplate, getEmptyProductsTemplate } from './browseTemplates.js';
+import { getEmptyWishlistTemplate, getEmptyProductsTemplate, getLoadErrorTemplate } from './browseTemplates.js';
 import { renderLayout, renderCategoryNavElements, renderPaginationElements } from './browseLayout.js';
 
 let state = {
@@ -152,10 +152,14 @@ async function loadProducts(container) {
       emptyEl.classList.remove('hidden');
       emptyEl.innerHTML = getEmptyProductsTemplate();
       emptyEl.querySelector('#clear-filters-btn')?.addEventListener('click', () => {
-        state.category = ''; 
-        state.locationFilter = ''; 
+        state.category = '';
+        state.locationFilter = '';
         state.searchQuery = '';
-        container.querySelector('#local-search').value = '';
+        const localSearch = container.querySelector('#local-search');
+        if (localSearch) localSearch.value = '';
+        const globalSearch = document.querySelector('#global-search-input');
+        if (globalSearch) globalSearch.value = '';
+        navigateTo('#/browse');
         loadProducts(container);
       });
       return;
@@ -182,6 +186,19 @@ async function loadProducts(container) {
     }
   } catch (e) {
     loadingEl.classList.add('hidden');
+    emptyEl.classList.remove('hidden');
+    emptyEl.innerHTML = getLoadErrorTemplate();
+    emptyEl.querySelector('#clear-filters-btn')?.addEventListener('click', () => {
+      state.category = '';
+      state.locationFilter = '';
+      state.searchQuery = '';
+      const localSearch = container.querySelector('#local-search');
+      if (localSearch) localSearch.value = '';
+      const globalSearch = document.querySelector('#global-search-input');
+      if (globalSearch) globalSearch.value = '';
+      navigateTo('#/browse');
+      loadProducts(container);
+    });
     showToast('Failed to load products', 'error');
   }
 }

@@ -2,6 +2,17 @@ import { api } from '../../api.js';
 import { showToast } from '../../modal.js';
 import { navigateTo } from '../../router.js';
 
+/**
+ * Normalise a raw Indian mobile number to a consistent format for lookup.
+ * Accepts 10-digit, +91-prefixed, or 091-prefixed inputs.
+ */
+function normalisePhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 10) return digits;          // bare 10-digit
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2); // 91XXXXXXXXXX
+  return raw.trim();                                // return as-is for non-Indian formats
+}
+
 function wireOtpBoxes(container, onSubmit) {
   const inputs = container.querySelectorAll('.kb-otp-box');
   if (!inputs.length) return;
@@ -111,20 +122,32 @@ export function openLoginOtpModal(options = {}) {
     }
 
     sendBtn?.addEventListener('click', async () => {
-      identifier = String(phoneInput?.value || '').trim();
-      if (!identifier) {
+      const raw = String(phoneInput?.value || '').trim();
+      if (!raw) {
+        if (typeof console !== 'undefined' && console.log) console.log('[OTP] Validation failed: empty phone');
         showToast('Enter mobile number', 'error');
+        return;
+      }
+
+      identifier = normalisePhone(raw);
+      const digits = String(identifier).replace(/\D/g, '');
+      if (digits.length < 10) {
+        if (typeof console !== 'undefined' && console.log) console.log('[OTP] Validation failed: invalid phone length', { digitsLength: digits.length });
+        showToast('Enter a valid 10-digit mobile number', 'error');
         return;
       }
 
       sendBtn.disabled = true;
       sendBtn.textContent = 'Sending...';
       try {
-        await api.auth.sendOtp(identifier);
-        showToast('OTP sent');
+        await api.post('/auth/send-otp', { phone: identifier });
+        if (typeof console !== 'undefined' && console.log) console.log('[OTP] Sent successfully', { to: identifier.replace(/\d(?=\d{4})/g, '*') });
+        showToast('OTP sent to ' + identifier);
         showStep2();
       } catch (e) {
+        if (typeof console !== 'undefined' && console.log) console.log('[OTP] Send failed', { error: e?.message, code: e?.code });
         showToast(e.message || 'Failed to send OTP', 'error');
+        identifier = '';
       } finally {
         sendBtn.disabled = false;
         sendBtn.textContent = 'Send OTP';
@@ -132,22 +155,28 @@ export function openLoginOtpModal(options = {}) {
     });
 
     async function doVerify(otp) {
-      if (!identifier || otp.length !== 6) return;
+      if (!identifier || otp.length !== 6) {
+        if (typeof console !== 'undefined' && console.log) console.log('[OTP] Verify skipped: missing identifier or OTP length !== 6', { otpLength: otp?.length });
+        return;
+      }
       verifyBtn.disabled = true;
       verifyBtn.textContent = 'Verifying...';
       try {
-        const res = await api.auth.loginOtp(identifier, otp);
+        const res = await api.post('/auth/login-otp', { phone: identifier, otp });
         const data = res?.data ?? res;
         if (!data?.token || !data?.user) throw new Error('Invalid login response');
-        if (data.user.role !== 'consumer') throw new Error('Only consumer accounts can place orders');
+        if (data.user.role !== 'consumer') throw new Error('Only consumer accounts can place orders here. Use the partner login.');
+        if (typeof console !== 'undefined' && console.log) console.log('[OTP] Verified successfully', { userId: data.user?.id });
         api.setToken(data.token);
         api.setStoredUser(data.user);
         overlay.remove();
         document.body.style.overflow = '';
-        window.dispatchEvent(new CustomEvent('kb-auth-changed'));
         resolve(data.user);
       } catch (e) {
-        showToast(e.message || 'Login failed', 'error');
+        if (typeof console !== 'undefined' && console.log) console.log('[OTP] Verify failed (invalid or expired)', { error: e?.message });
+        showToast(e.message || 'OTP verification failed. Try again.', 'error');
+        overlay.querySelectorAll('.kb-otp-box').forEach((inp) => { inp.value = ''; });
+        overlay.querySelector('.kb-otp-box')?.focus();
       } finally {
         verifyBtn.disabled = false;
         verifyBtn.textContent = 'Verify & Login';
@@ -166,13 +195,19 @@ export function openLoginOtpModal(options = {}) {
     });
 
     resendBtn?.addEventListener('click', async () => {
+      if (!identifier) {
+        if (typeof console !== 'undefined' && console.log) console.log('[OTP] Resend skipped: no identifier');
+        return;
+      }
       resendBtn.disabled = true;
       try {
         await api.auth.sendOtp(identifier);
+        if (typeof console !== 'undefined' && console.log) console.log('[OTP] Resent successfully');
         showToast('OTP resent');
         overlay.querySelectorAll('.kb-otp-box').forEach((inp) => { inp.value = ''; });
         overlay.querySelector('.kb-otp-box')?.focus();
       } catch (e) {
+        if (typeof console !== 'undefined' && console.log) console.log('[OTP] Resend failed', { error: e?.message });
         showToast(e.message || 'Failed to resend', 'error');
       } finally {
         resendBtn.disabled = false;

@@ -2,19 +2,20 @@ const express = require('express');
 const { authMiddleware } = require('../middleware/auth');
 const { prisma } = require('../lib/prisma');
 const { asyncHandler, notFound, validationError } = require('../utils/http');
+const { computeCharges } = require('../utils/platformFees');
 
 const router = express.Router();
 
 router.get('/', authMiddleware, asyncHandler(async (req, res) => {
     let cart = await prisma.cart.findUnique({
-      where: { userId: req.user.id },
+      where: { clientId: req.user.id },
       include: {
         items: { include: { product: { include: { category: true, variants: true } }, variant: true } },
       },
     });
     if (!cart) {
       cart = await prisma.cart.create({
-        data: { userId: req.user.id },
+        data: { clientId: req.user.id },
         include: {
           items: { include: { product: { include: { category: true, variants: true } }, variant: true } },
         },
@@ -33,9 +34,8 @@ router.get('/', authMiddleware, asyncHandler(async (req, res) => {
     });
 
     const productDiscount = mrpTotal - itemTotal;
-    const handlingCharge = cart.items.length > 0 ? 5 : 0;
-    const deliveryCharge = (itemTotal > 0 && itemTotal < 500) ? 15 : 0;
-    
+    const { handlingCharge, deliveryCharge } = await computeCharges(itemTotal, cart.items.length, 'delivery');
+
     // Coupon: global (farmerId null) applies to full cart; farmer-level applies only if cart has that farmer's products
     let couponDiscount = 0;
     if (cart.couponCode) {
@@ -78,9 +78,9 @@ router.get('/', authMiddleware, asyncHandler(async (req, res) => {
 
 router.patch('/', authMiddleware, asyncHandler(async (req, res) => {
     const { couponCode } = req.body;
-    let cart = await prisma.cart.findUnique({ where: { userId: req.user.id } });
+    let cart = await prisma.cart.findUnique({ where: { clientId: req.user.id } });
     if (!cart) {
-      cart = await prisma.cart.create({ data: { userId: req.user.id, couponCode: couponCode || null } });
+      cart = await prisma.cart.create({ data: { clientId: req.user.id, couponCode: couponCode || null } });
     } else {
       cart = await prisma.cart.update({
         where: { id: cart.id },
@@ -96,8 +96,8 @@ router.post('/items', authMiddleware, asyncHandler(async (req, res) => {
     if (!productId) {
       return validationError(res, 'productId required');
     }
-    let cart = await prisma.cart.findUnique({ where: { userId: req.user.id } });
-    if (!cart) cart = await prisma.cart.create({ data: { userId: req.user.id } });
+    let cart = await prisma.cart.findUnique({ where: { clientId: req.user.id } });
+    if (!cart) cart = await prisma.cart.create({ data: { clientId: req.user.id } });
 
     const product = await prisma.product.findUnique({ where: { id: productId }, include: { variants: true } });
     if (!product || !product.isActive) {
@@ -143,7 +143,7 @@ router.post('/items', authMiddleware, asyncHandler(async (req, res) => {
 }));
 
 router.patch('/items/:id', authMiddleware, asyncHandler(async (req, res) => {
-    const cart = await prisma.cart.findUnique({ where: { userId: req.user.id } });
+    const cart = await prisma.cart.findUnique({ where: { clientId: req.user.id } });
     if (!cart) return notFound(res, 'Cart not found');
     const item = await prisma.cartItem.findFirst({ where: { id: req.params.id, cartId: cart.id } });
     if (!item) return notFound(res, 'Cart item not found');
@@ -161,7 +161,7 @@ router.patch('/items/:id', authMiddleware, asyncHandler(async (req, res) => {
 }));
 
 router.delete('/items/:id', authMiddleware, asyncHandler(async (req, res) => {
-    const cart = await prisma.cart.findUnique({ where: { userId: req.user.id } });
+    const cart = await prisma.cart.findUnique({ where: { clientId: req.user.id } });
     if (!cart) return notFound(res, 'Cart not found');
     const item = await prisma.cartItem.findFirst({ where: { id: req.params.id, cartId: cart.id } });
     if (!item) return notFound(res, 'Cart item not found');

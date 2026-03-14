@@ -7,6 +7,7 @@ import { renderNav } from './ui/shell.js';
 import { renderLanding } from './views/landing.js';
 import { renderLogin } from './views/login.js';
 import { renderBrowse } from './views/browse.js';
+import { renderProductDetail } from './views/product-detail.js';
 // import { renderCart } from './views/cart.js';
 import { renderOrders } from './views/orders.js';
 import { renderProfile } from './views/profile.js';
@@ -121,7 +122,8 @@ async function run() {
     return hideSpinnerAndReturn();
   }
 
-  if (!isLoggedIn && !PUBLIC_PATHS.has(pathKey)) {
+  const isProductDetail = pathKey.startsWith('/product/');
+  if (!isLoggedIn && !PUBLIC_PATHS.has(pathKey) && !isProductDetail) {
     showToast('Please sign in to continue', 'info');
     navigateTo(getLoginPathForTarget(pathKey));
     return hideSpinnerAndReturn();
@@ -138,7 +140,8 @@ async function run() {
   // Strict role-isolated route access.
   if (isLoggedIn && user) {
     const allowed = ROLE_ALLOWED_PATHS[user.role] || new Set(['/browse', '/profile']);
-    if (!allowed.has(pathKey)) {
+    const allowedProductDetail = pathKey.startsWith('/product/');
+    if (!allowed.has(pathKey) && !allowedProductDetail) {
       showToast('Access denied for your account type.', 'error');
       navigateTo(getDefaultPathByRole(user));
       return hideSpinnerAndReturn();
@@ -147,9 +150,11 @@ async function run() {
 
   const nav = document.getElementById('app-nav');
   if (nav) renderNav(nav, { path: pathKey, user, params });
-  
-  const render = ROUTES[pathKey] || (pathKey ? renderNotFound : ROUTES['/']);
-  document.title = TITLES[pathKey] || 'KisanBazaar — Marketplace';
+
+  const render = isProductDetail
+    ? renderProductDetail
+    : (ROUTES[pathKey] || (pathKey ? renderNotFound : ROUTES['/']));
+  document.title = isProductDetail ? `KisanBazaar — ${pathKey.split('/').pop()}` : (TITLES[pathKey] || 'KisanBazaar — Marketplace');
 
   const app = document.getElementById('app');
   if (!app) return;

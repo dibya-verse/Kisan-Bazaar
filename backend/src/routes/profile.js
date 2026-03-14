@@ -10,7 +10,7 @@ const router = express.Router();
 // Get all addresses for the current user
 router.get('/addresses', authMiddleware, asyncHandler(async (req, res) => {
     const addresses = await prisma.address.findMany({
-      where: { userId: req.user.id },
+      where: { clientId: req.user.id },
       orderBy: { createdAt: 'desc' },
     });
     res.json({ success: true, data: addresses });
@@ -27,7 +27,7 @@ router.post('/addresses', authMiddleware, asyncHandler(async (req, res) => {
 
     // Audit: Prevent duplicate address labels for same location to avoid confusion
     const existingLabel = await prisma.address.findFirst({
-      where: { userId: req.user.id, label: label || 'Home', addressLine }
+      where: { clientId: req.user.id, label: label || 'Home', addressLine }
     });
 
     if (existingLabel) {
@@ -38,20 +38,20 @@ router.post('/addresses', authMiddleware, asyncHandler(async (req, res) => {
     }
 
     // If this is the first address, make it default regardless
-    const count = await prisma.address.count({ where: { userId: req.user.id } });
+    const count = await prisma.address.count({ where: { clientId: req.user.id } });
     const effectiveIsDefault = count === 0 ? true : isDefault;
 
     // If new address is default, unset other defaults
     if (effectiveIsDefault) {
       await prisma.address.updateMany({
-        where: { userId: req.user.id, isDefault: true },
+        where: { clientId: req.user.id, isDefault: true },
         data: { isDefault: false },
       });
     }
 
     const address = await prisma.address.create({
       data: {
-        userId: req.user.id,
+        clientId: req.user.id,
         label: label || 'Home',
         fullName,
         phoneNumber,
@@ -84,7 +84,7 @@ router.patch('/addresses/:id', authMiddleware, asyncHandler(async (req, res) => 
     if (typeof isDefault === 'boolean') updates.isDefault = isDefault;
 
     const existing = await prisma.address.findFirst({
-      where: { id, userId: req.user.id }
+      where: { id, clientId: req.user.id }
     });
 
     if (!existing) {
@@ -93,7 +93,7 @@ router.patch('/addresses/:id', authMiddleware, asyncHandler(async (req, res) => 
 
     if (updates.isDefault) {
       await prisma.address.updateMany({
-        where: { userId: req.user.id, isDefault: true },
+        where: { clientId: req.user.id, isDefault: true },
         data: { isDefault: false },
       });
     }
@@ -110,7 +110,7 @@ router.patch('/addresses/:id', authMiddleware, asyncHandler(async (req, res) => 
 router.delete('/addresses/:id', authMiddleware, asyncHandler(async (req, res) => {
     const { id } = req.params;
     const existing = await prisma.address.findFirst({
-      where: { id, userId: req.user.id }
+      where: { id, clientId: req.user.id }
     });
 
     if (!existing) {
@@ -122,7 +122,7 @@ router.delete('/addresses/:id', authMiddleware, asyncHandler(async (req, res) =>
     // If we deleted the default, set the newest one as default
     if (existing.isDefault) {
       const newest = await prisma.address.findFirst({
-        where: { userId: req.user.id },
+        where: { clientId: req.user.id },
         orderBy: { createdAt: 'desc' }
       });
       if (newest) {
@@ -141,7 +141,7 @@ router.delete('/addresses/:id', authMiddleware, asyncHandler(async (req, res) =>
 // Get all payment methods
 router.get('/payments', authMiddleware, asyncHandler(async (req, res) => {
     const payments = await prisma.paymentMethod.findMany({
-      where: { userId: req.user.id },
+      where: { clientId: req.user.id },
       orderBy: { createdAt: 'desc' }
     });
     res.json({ success: true, data: payments });
@@ -169,14 +169,14 @@ router.post('/payments', authMiddleware, asyncHandler(async (req, res) => {
 
     if (isDefault) {
       await prisma.paymentMethod.updateMany({
-        where: { userId: req.user.id, isDefault: true },
+        where: { clientId: req.user.id, isDefault: true },
         data: { isDefault: false }
       });
     }
 
     const payment = await prisma.paymentMethod.create({
       data: {
-        userId: req.user.id,
+        clientId: req.user.id,
         type: String(type),
         provider: provider != null ? String(provider) : null,
         last4: type === 'card' ? String(last4).trim() : null,
@@ -192,7 +192,7 @@ router.post('/payments', authMiddleware, asyncHandler(async (req, res) => {
 router.delete('/payments/:id', authMiddleware, asyncHandler(async (req, res) => {
     const { id } = req.params;
     const existing = await prisma.paymentMethod.findFirst({
-      where: { id, userId: req.user.id }
+      where: { id, clientId: req.user.id }
     });
 
     if (!existing) {

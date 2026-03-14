@@ -9,11 +9,12 @@ const { prisma } = require('../lib/prisma');
  * @param {Object} params.details - Additional context/data
  * @param {string} params.ipAddress - IP address of the request
  */
-async function logAction({ userId, action, resource, details, ipAddress }) {
+async function logAction({ userId, clientId, action, resource, details, ipAddress }) {
   try {
     await prisma.auditLog.create({
       data: {
         userId,
+        clientId,
         action,
         resource,
         details: details ? JSON.stringify(details) : null,

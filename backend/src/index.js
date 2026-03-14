@@ -21,6 +21,7 @@ const messagesRoutes = require('./routes/messages');
 const profileRoutes = require('./routes/profile');
 const dashboardRoutes = require('./routes/dashboard');
 const returnsRoutes = require('./routes/returns');
+const configRoutes = require('./routes/config');
 
 const app = express();
 
@@ -92,6 +93,7 @@ app.use('/api/v1/messages', messagesRoutes);
 app.use('/api/v1/profile', profileRoutes);
 app.use('/api/v1/dashboard', dashboardRoutes);
 app.use('/api/v1/returns', returnsRoutes);
+app.use('/api/v1/config', configRoutes);
 
 app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) {

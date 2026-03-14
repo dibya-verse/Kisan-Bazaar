@@ -6,132 +6,241 @@ function slotLabel(slot) {
   const day = Number.isNaN(date.getTime())
     ? 'Today'
     : date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-  return `${day} • ${slot.startTime}-${slot.endTime}`;
+  return `${day} • ${slot.startTime}–${slot.endTime}`;
 }
 
 export async function openCheckoutModal({ cart, onPlaced }) {
+  // Lock page scroll
+  document.body.style.overflow = 'hidden';
+
   const overlay = document.createElement('div');
-  overlay.className = 'fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[300] flex items-center justify-center p-6';
+  overlay.className = 'kb-co-overlay';
   overlay.innerHTML = `
-    <div class="bg-white rounded-[2rem] max-w-lg w-full shadow-2xl border border-gray-100 overflow-hidden">
-      <div class="px-6 py-5 border-b border-gray-100 flex items-center justify-between">
-        <h3 class="text-xl font-black text-gray-900">Checkout Details</h3>
-        <button type="button" class="close-modal p-2 rounded-lg bg-gray-50 hover:bg-gray-100 border-none cursor-pointer">✕</button>
-      </div>
-      <div class="p-6 space-y-5">
+    <div class="kb-co-sheet" role="dialog" aria-modal="true" aria-label="Checkout">
+
+      <!-- Header -->
+      <div class="kb-co-header">
         <div>
-          <label class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Order Type</label>
-          <div class="flex gap-2 p-1 bg-gray-100 rounded-xl">
-            <button type="button" id="order-type-delivery" class="order-type-btn flex-1 py-2.5 rounded-lg text-sm font-bold transition-all bg-green-600 text-white">Delivery</button>
-            <button type="button" id="order-type-pickup" class="order-type-btn flex-1 py-2.5 rounded-lg text-sm font-bold text-gray-600 hover:bg-white transition-all">Store Pickup</button>
-            <button type="button" id="order-type-pos" class="order-type-btn flex-1 py-2.5 rounded-lg text-sm font-bold text-gray-600 hover:bg-white transition-all">POS (In-Store)</button>
-          </div>
+          <h3 class="kb-co-title">Checkout</h3>
+          <p class="kb-co-subtitle">${(cart?.items?.length || 0)} item(s) · ₹${cart?.billDetails?.billTotal || 0} payable</p>
         </div>
-        <div id="checkout-delivery-section">
-          <div class="flex items-center justify-between mb-2">
-            <label class="block text-[10px] font-black text-gray-400 uppercase tracking-widest">Delivery Address</label>
-            <button type="button" id="checkout-add-address-toggle" class="text-[10px] font-black text-green-600 uppercase tracking-widest border-none bg-transparent cursor-pointer">+ Add New</button>
-          </div>
-          <select id="checkout-address" class="w-full border border-gray-200 rounded-xl px-3 py-3 text-sm outline-none"></select>
-          <form id="checkout-inline-address" class="hidden mt-3 space-y-2 p-3 bg-gray-50 rounded-xl border border-gray-100">
-            <div class="grid grid-cols-2 gap-2">
-              <input name="label" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="Label (Home)" value="Home" />
-              <input name="fullName" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="Full name" required />
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <input name="phoneNumber" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="Phone" required />
-              <input name="houseNumber" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="House no." />
-            </div>
-            <input name="addressLine" class="w-full border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="Area / Street" required />
-            <div class="grid grid-cols-3 gap-2">
-              <input name="city" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="City" required />
-              <input name="state" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="State" value="Odisha" required />
-              <input name="pincode" class="border border-gray-200 rounded-lg px-3 py-2 text-xs" placeholder="Pincode" required />
-            </div>
-            <label class="flex items-center gap-2 text-[11px] text-gray-600">
-              <input type="checkbox" name="isDefault" class="accent-green-600" checked />
-              Set as default address
-            </label>
-            <button type="submit" class="w-full bg-gray-900 text-white py-2.5 rounded-lg font-black text-[10px] uppercase tracking-widest border-none cursor-pointer">Save Address</button>
-          </form>
-        </div>
-        <div>
-          <label class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Payment Method</label>
-          <select id="checkout-payment" class="w-full border border-gray-200 rounded-xl px-3 py-3 text-sm outline-none"></select>
-        </div>
-        <div id="checkout-slot-section">
-          <label class="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Delivery Slot</label>
-          <select id="checkout-slot" class="w-full border border-gray-200 rounded-xl px-3 py-3 text-sm outline-none"></select>
-        </div>
-        <div class="flex justify-between items-center pt-4 border-t border-gray-100">
-          <span class="text-xs font-black text-gray-500 uppercase tracking-widest">Payable</span>
-          <span class="text-2xl font-black text-green-600">₹${cart?.billDetails?.billTotal || 0}</span>
-        </div>
-        <button type="button" id="checkout-place" class="w-full bg-green-600 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-green-700 transition-all border-none cursor-pointer">Place Order</button>
+        <button type="button" class="kb-co-close" aria-label="Close">✕</button>
       </div>
+
+      <!-- Scrollable body -->
+      <div class="kb-co-body">
+
+        <!-- Order type tabs -->
+        <section class="kb-co-section">
+          <p class="kb-co-label">Fulfilment</p>
+          <div class="kb-co-tabs" id="co-type-tabs">
+            <button type="button" class="kb-co-tab active" data-type="delivery">🏠 Delivery</button>
+            <button type="button" class="kb-co-tab" data-type="pickup">🏪 Store Pickup</button>
+          </div>
+        </section>
+
+        <!-- Delivery details (hidden for pickup) -->
+        <div id="co-delivery-panel">
+
+          <!-- Delivery address -->
+          <section class="kb-co-section">
+            <div class="kb-co-label-row">
+              <p class="kb-co-label">Delivery Address</p>
+              <button type="button" id="co-addr-toggle" class="kb-co-link">Use saved ▾</button>
+            </div>
+
+            <!-- Saved address quick-pick (initially hidden) -->
+            <div id="co-saved-addr-wrap" class="hidden">
+              <select id="co-saved-addr" class="kb-co-select"></select>
+              <button type="button" id="co-use-saved" class="kb-co-btn-sm mt-2">Use this address</button>
+            </div>
+
+            <!-- Inline address form -->
+            <form id="co-addr-form" class="kb-co-addr-grid" autocomplete="on" novalidate>
+              <div class="kb-co-field-full">
+                <label class="kb-co-field-label">Full Name *</label>
+                <input name="fullName" id="co-fname" type="text" class="kb-co-input" placeholder="e.g. Ravi Kumar" required autocomplete="name" />
+              </div>
+              <div>
+                <label class="kb-co-field-label">Mobile Number *</label>
+                <input name="phoneNumber" id="co-phone" type="tel" class="kb-co-input" placeholder="10-digit number" maxlength="15" inputmode="numeric" required autocomplete="tel" />
+              </div>
+              <div>
+                <label class="kb-co-field-label">Pincode *</label>
+                <input name="pincode" id="co-pincode" type="text" class="kb-co-input" placeholder="e.g. 751001" maxlength="6" inputmode="numeric" required />
+              </div>
+              <div class="kb-co-field-full">
+                <label class="kb-co-field-label">House / Flat / Floor *</label>
+                <input name="houseNumber" id="co-house" type="text" class="kb-co-input" placeholder="Flat 4B, 2nd Floor" required />
+              </div>
+              <div class="kb-co-field-full">
+                <label class="kb-co-field-label">Area / Street / Sector *</label>
+                <input name="addressLine" id="co-area" type="text" class="kb-co-input" placeholder="MG Road, Bhubaneswar" required />
+              </div>
+              <div>
+                <label class="kb-co-field-label">Landmark</label>
+                <input name="landmark" id="co-landmark" type="text" class="kb-co-input" placeholder="Near Apollo Hospital" />
+              </div>
+              <div>
+                <label class="kb-co-field-label">City *</label>
+                <input name="city" id="co-city" type="text" class="kb-co-input" placeholder="Bhubaneswar" required />
+              </div>
+              <input type="hidden" name="state" value="Odisha" />
+              <input type="hidden" name="label" value="Home" />
+              <div class="kb-co-field-full">
+                <label class="kb-co-field-check">
+                  <input type="checkbox" name="saveAddress" id="co-save-addr" class="accent-green-600" />
+                  Save this address for future orders
+                </label>
+              </div>
+            </form>
+          </section>
+
+          <!-- Delivery slot -->
+          <section class="kb-co-section" id="co-slot-section">
+            <p class="kb-co-label">Delivery Slot</p>
+            <div id="co-slot-chips" class="kb-co-chips"></div>
+          </section>
+
+        </div><!-- /co-delivery-panel -->
+
+        <!-- Payment method -->
+        <section class="kb-co-section">
+          <p class="kb-co-label">Payment</p>
+          <div id="co-payment-chips" class="kb-co-chips">
+            <button type="button" class="kb-co-chip active" data-pay="">💵 Cash on Delivery</button>
+          </div>
+        </section>
+
+        <!-- Bill summary -->
+        <section class="kb-co-section kb-co-bill">
+          <div class="kb-co-bill-row">
+            <span>Items total</span>
+            <span>₹${cart?.billDetails?.itemTotal ?? cart?.totalAmount ?? 0}</span>
+          </div>
+          <div class="kb-co-bill-row">
+            <span>Delivery fee</span>
+            <span id="co-delivery-fee" class="text-green-600 font-bold">FREE</span>
+          </div>
+          ${
+            (cart?.billDetails?.couponDiscount ?? 0) > 0
+              ? `<div class="kb-co-bill-row text-green-600"><span>Coupon (${cart.couponCode})</span><span>−₹${cart.billDetails.couponDiscount}</span></div>`
+              : ''
+          }
+          <div class="kb-co-bill-row kb-co-bill-total">
+            <span>Total payable</span>
+            <span>₹${cart?.billDetails?.billTotal ?? 0}</span>
+          </div>
+        </section>
+
+      </div><!-- /kb-co-body -->
+
+      <!-- Sticky footer CTA -->
+      <div class="kb-co-footer">
+        <div class="kb-co-footer-meta">
+          <span class="kb-co-footer-total">₹${cart?.billDetails?.billTotal ?? 0}</span>
+          <span class="kb-co-footer-items">${cart?.items?.length || 0} item(s)</span>
+        </div>
+        <button type="button" id="co-place-btn" class="kb-co-place-btn">Place Order →</button>
+      </div>
+
     </div>
   `;
 
   document.body.appendChild(overlay);
 
-  const close = () => overlay.remove();
-  overlay.querySelector('.close-modal')?.addEventListener('click', close);
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
-  });
-
-  let orderType = 'delivery';
-  const addressEl = overlay.querySelector('#checkout-address');
-  const paymentEl = overlay.querySelector('#checkout-payment');
-  const slotEl = overlay.querySelector('#checkout-slot');
-  const addAddressBtn = overlay.querySelector('#checkout-add-address-toggle');
-  const inlineAddressForm = overlay.querySelector('#checkout-inline-address');
-  const deliverySection = overlay.querySelector('#checkout-delivery-section');
-  const slotSection = overlay.querySelector('#checkout-slot-section');
-
-  function setOrderType(type) {
-    orderType = type;
-    overlay.querySelectorAll('.order-type-btn').forEach((btn) => {
-      btn.classList.toggle('bg-green-600', false);
-      btn.classList.toggle('text-white', false);
-      btn.classList.add('text-gray-600');
-    });
-    const active = overlay.querySelector(`#order-type-${type}`);
-    if (active) {
-      active.classList.add('bg-green-600', 'text-white');
-      active.classList.remove('text-gray-600');
-    }
-    const show = type === 'delivery';
-    if (deliverySection) deliverySection.style.display = show ? '' : 'none';
-    if (slotSection) slotSection.style.display = show ? '' : 'none';
-  }
-  overlay.querySelector('#order-type-delivery')?.addEventListener('click', () => setOrderType('delivery'));
-  overlay.querySelector('#order-type-pickup')?.addEventListener('click', () => setOrderType('pickup'));
-  overlay.querySelector('#order-type-pos')?.addEventListener('click', () => setOrderType('pos'));
-
-  const fillAddressOptions = (addresses = []) => {
-    addressEl.innerHTML = addresses.length > 0
-      ? addresses.map((a) => `<option value="${a.id}">${a.label || 'Address'} • ${a.addressLine}, ${a.city}</option>`).join('')
-      : '<option value="">No address yet</option>';
+  // ── helpers ──────────────────────────────────────────────────────────────
+  const close = () => {
+    overlay.remove();
+    document.body.style.overflow = '';
   };
 
-  async function createInlineAddress(formData) {
-    const raw = Object.fromEntries(formData.entries());
-    const payload = {
-      label: raw.label || 'Home',
-      fullName: raw.fullName,
-      phoneNumber: raw.phoneNumber,
-      addressLine: raw.addressLine,
-      houseNumber: raw.houseNumber || null,
-      city: raw.city,
-      state: raw.state || 'Odisha',
-      pincode: raw.pincode,
-      isDefault: formData.get('isDefault') === 'on',
-    };
-    const { data } = await api.profile.addresses.add(payload);
-    return data;
+  overlay.querySelector('.kb-co-close')?.addEventListener('click', close);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+
+  // ── order type toggle ─────────────────────────────────────────────────────
+  let orderType = 'delivery';
+  const deliveryPanel = overlay.querySelector('#co-delivery-panel');
+  overlay.querySelectorAll('.kb-co-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      overlay.querySelectorAll('.kb-co-tab').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      orderType = btn.dataset.type;
+      if (deliveryPanel) deliveryPanel.style.display = orderType === 'delivery' ? '' : 'none';
+    });
+  });
+
+  // ── saved address toggle ──────────────────────────────────────────────────
+  const savedWrap = overlay.querySelector('#co-saved-addr-wrap');
+  const savedSelect = overlay.querySelector('#co-saved-addr');
+  const addrToggle = overlay.querySelector('#co-addr-toggle');
+  const addrForm = overlay.querySelector('#co-addr-form');
+  let savedAddresses = [];
+  let selectedSlotId = null;
+  let selectedPaymentId = '';
+
+  addrToggle?.addEventListener('click', () => {
+    const showing = !savedWrap.classList.contains('hidden');
+    savedWrap.classList.toggle('hidden', showing);
+    addrToggle.textContent = showing ? 'Use saved ▾' : 'Hide saved ▴';
+  });
+
+  overlay.querySelector('#co-use-saved')?.addEventListener('click', () => {
+    const addr = savedAddresses.find((a) => a.id === savedSelect?.value) || savedAddresses[0];
+    if (!addr) return;
+    const set = (id, val) => { const el = overlay.querySelector(id); if (el) el.value = val || ''; };
+    set('#co-fname', addr.fullName);
+    set('#co-phone', addr.phoneNumber);
+    set('#co-house', addr.houseNumber);
+    set('#co-area', addr.addressLine);
+    set('#co-landmark', addr.landmark);
+    set('#co-city', addr.city);
+    set('#co-pincode', addr.pincode);
+    savedWrap.classList.add('hidden');
+    addrToggle.textContent = 'Use saved ▾';
+    showToast('Address filled from saved addresses');
+  });
+
+  // ── payment chips ─────────────────────────────────────────────────────────
+  function buildPaymentChips(payments = []) {
+    const chipWrap = overlay.querySelector('#co-payment-chips');
+    const extras = payments.map((p) => {
+      const label = p.type === 'upi'
+        ? `📲 UPI · ${p.upiId || p.provider || 'Saved'}`
+        : `💳 Card ·••••${p.last4 || (p.provider || '')}`;
+      return `<button type="button" class="kb-co-chip" data-pay="${p.id}">${label}</button>`;
+    }).join('');
+    chipWrap.innerHTML = `<button type="button" class="kb-co-chip active" data-pay="">💵 Cash on Delivery</button>${extras}`;
+    chipWrap.querySelectorAll('.kb-co-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chipWrap.querySelectorAll('.kb-co-chip').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedPaymentId = btn.dataset.pay;
+      });
+    });
   }
 
+  // ── slot chips ────────────────────────────────────────────────────────────
+  function buildSlotChips(slots = []) {
+    const chipWrap = overlay.querySelector('#co-slot-chips');
+    if (!slots.length) {
+      chipWrap.innerHTML = '<span class="kb-co-chip-empty">Immediate delivery (no slots)</span>';
+      return;
+    }
+    chipWrap.innerHTML = slots.map((s, i) =>
+      `<button type="button" class="kb-co-chip${i === 0 ? ' active' : ''}" data-slot="${s.id}">${slotLabel(s)}</button>`
+    ).join('');
+    if (slots[0]) selectedSlotId = slots[0].id;
+    chipWrap.querySelectorAll('.kb-co-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chipWrap.querySelectorAll('.kb-co-chip').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedSlotId = btn.dataset.slot;
+      });
+    });
+  }
+
+  // ── load data async ───────────────────────────────────────────────────────
   try {
     const [addressesRes, paymentsRes, slotsRes] = await Promise.all([
       api.profile.addresses.list(),
@@ -139,83 +248,110 @@ export async function openCheckoutModal({ cart, onPlaced }) {
       api.orders.slots({}),
     ]);
 
-    const addresses = addressesRes?.data || [];
-    const payments = paymentsRes?.data || [];
-    const slots = (slotsRes?.data || []).filter((s) => s.isAvailable);
+    savedAddresses = addressesRes?.data || [];
+    const payments  = paymentsRes?.data  || [];
+    const slots     = (slotsRes?.data   || []).filter((s) => s.isAvailable);
 
-    fillAddressOptions(addresses);
-    if (addresses.length === 0) {
-      inlineAddressForm.classList.remove('hidden');
-      showToast('Add address to continue');
+    // Pre-fill saved address if one exists
+    if (savedAddresses.length > 0) {
+      const def = savedAddresses.find((a) => a.isDefault) || savedAddresses[0];
+      [
+        ['#co-fname', def.fullName],
+        ['#co-phone', def.phoneNumber],
+        ['#co-house', def.houseNumber],
+        ['#co-area', def.addressLine],
+        ['#co-landmark', def.landmark],
+        ['#co-city', def.city],
+        ['#co-pincode', def.pincode],
+      ].forEach(([sel, val]) => {
+        const el = overlay.querySelector(sel);
+        if (el && val) el.value = val;
+      });
     }
 
-    paymentEl.innerHTML = [
-      '<option value="">Cash on Delivery</option>',
-      ...payments.map((p) => {
-        const label = p.type === 'upi'
-          ? `UPI • ${p.upiId || p.provider || 'Saved UPI'}`
-          : `Card • ${p.last4 ? `•••• ${p.last4}` : (p.provider || 'Saved Card')}`;
-        return `<option value="${p.id}">${label}</option>`;
-      }),
-    ].join('');
+    // Populate saved address select
+    if (savedSelect) {
+      savedSelect.innerHTML = savedAddresses.length
+        ? savedAddresses.map((a) => `<option value="${a.id}">${a.label || 'Address'} · ${a.addressLine}, ${a.city}</option>`).join('')
+        : '<option value="">No saved addresses</option>';
+    }
 
-    slotEl.innerHTML = slots.length > 0
-      ? slots.map((s) => `<option value="${s.id}">${slotLabel(s)} (${s.availableOrders} left)</option>`).join('')
-      : '<option value="">No slot available (fallback immediate delivery)</option>';
+    buildPaymentChips(payments);
+    buildSlotChips(slots);
+
+    // Update delivery fee display
+    const fee = Number(cart?.billDetails?.deliveryCharge ?? 0);
+    const feeEl = overlay.querySelector('#co-delivery-fee');
+    if (feeEl) feeEl.textContent = fee > 0 ? `₹${fee.toFixed(2)}` : 'FREE';
+
   } catch (e) {
-    showToast('Unable to load checkout options', 'error');
+    showToast('Could not load checkout details. Please retry.', 'error');
     close();
     return;
   }
 
-  addAddressBtn?.addEventListener('click', () => {
-    inlineAddressForm?.classList.toggle('hidden');
-  });
+  // ── place order ───────────────────────────────────────────────────────────
+  const placeBtn = overlay.querySelector('#co-place-btn');
+  placeBtn?.addEventListener('click', async () => {
+    const form = overlay.querySelector('#co-addr-form');
+    const deliveryDetails = orderType === 'delivery' ? {
+      fullName:    overlay.querySelector('#co-fname')?.value.trim(),
+      phoneNumber: overlay.querySelector('#co-phone')?.value.trim(),
+      houseNumber: overlay.querySelector('#co-house')?.value.trim(),
+      addressLine: overlay.querySelector('#co-area')?.value.trim(),
+      landmark:    overlay.querySelector('#co-landmark')?.value.trim() || null,
+      city:        overlay.querySelector('#co-city')?.value.trim(),
+      state:       'Odisha',
+      pincode:     overlay.querySelector('#co-pincode')?.value.trim(),
+    } : null;
 
-  inlineAddressForm?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = inlineAddressForm.querySelector('button[type="submit"]');
-    btn.disabled = true;
-    try {
-      await createInlineAddress(new FormData(inlineAddressForm));
-      const { data: addresses } = await api.profile.addresses.list();
-      fillAddressOptions(addresses || []);
-      if ((addresses || []).length > 0) {
-        addressEl.value = addresses[0].id;
+    // Validate delivery fields
+    if (orderType === 'delivery') {
+      const required = ['fullName', 'phoneNumber', 'houseNumber', 'addressLine', 'city', 'pincode'];
+      for (const key of required) {
+        if (!deliveryDetails[key]) {
+          showToast('Please fill all required delivery fields (*).', 'error');
+          const el = overlay.querySelector(`[name="${key}" i]`) || overlay.querySelector(`#co-${key.replace('Number', '').replace('Line', '').toLowerCase()}`);
+          el?.focus();
+          return;
+        }
       }
-      inlineAddressForm.reset();
-      inlineAddressForm.classList.add('hidden');
-      showToast('Address saved');
-    } catch (err) {
-      showToast(err.message || 'Failed to save address', 'error');
-    } finally {
-      btn.disabled = false;
     }
-  });
 
-  overlay.querySelector('#checkout-place')?.addEventListener('click', async () => {
-    const addressId = orderType === 'delivery' ? addressEl.value : undefined;
-    const paymentMethodId = paymentEl.value || undefined;
-    const deliverySlotId = orderType === 'delivery' ? slotEl.value || undefined : undefined;
-
-    if (orderType === 'delivery' && !addressId) {
-      showToast('Select or add address first', 'error');
-      return;
-    }
+    placeBtn.disabled = true;
+    placeBtn.textContent = 'Placing…';
 
     try {
+      // Optionally save address if checkbox ticked
+      let addressId;
+      const saveAddr = overlay.querySelector('#co-save-addr')?.checked;
+      if (orderType === 'delivery' && saveAddr) {
+        try {
+          const saved = await api.profile.addresses.add({
+            label: 'Home',
+            ...deliveryDetails,
+            isDefault: savedAddresses.length === 0,
+          });
+          addressId = saved?.data?.id;
+        } catch (_) { /* non-fatal */ }
+      }
+
       const result = await api.orders.create({
         orderType,
-        addressId,
-        paymentMethodId,
-        deliverySlotId,
+        deliveryDetails: orderType === 'delivery' ? deliveryDetails : undefined,
+        addressId: addressId || undefined,
+        paymentMethodId: selectedPaymentId || undefined,
+        deliverySlotId: orderType === 'delivery' ? selectedSlotId || undefined : undefined,
         couponCode: cart?.couponCode || undefined,
       });
-      showToast('Order placed successfully');
+
+      showToast('🎉 Order placed successfully!');
       close();
       if (onPlaced) onPlaced(result?.data);
     } catch (e) {
-      showToast(e.message || 'Failed to place order', 'error');
+      showToast(e.message || 'Failed to place order. Please retry.', 'error');
+      placeBtn.disabled = false;
+      placeBtn.textContent = 'Place Order →';
     }
   });
 }

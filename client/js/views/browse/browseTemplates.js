@@ -80,3 +80,17 @@ export function getEmptyProductsTemplate() {
     </div>
   `;
 }
+
+/** Shown when products fail to load (network/API error). Clear filters and retry. */
+export function getLoadErrorTemplate() {
+  return `
+    <div class="py-32 flex flex-col items-center">
+      <div class="w-24 h-24 bg-amber-50 text-amber-500 rounded-[2.5rem] flex items-center justify-center mb-10 shadow-xl shadow-amber-100">
+        <span class="text-4xl">!</span>
+      </div>
+      <h3 class="text-2xl font-black text-gray-900 tracking-tight">Could Not Load Products</h3>
+      <p class="text-gray-400 font-bold text-[10px] uppercase tracking-widest mt-3 leading-relaxed text-center max-w-xs">Check your connection and try again.</p>
+      <button id="clear-filters-btn" class="mt-12 bg-gray-900 text-white px-10 py-5 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-2xl hover:bg-black hover:-translate-y-1 transition-all active:scale-95">Clear Filters & Retry</button>
+    </div>
+  `;
+}

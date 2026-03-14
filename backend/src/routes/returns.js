@@ -20,7 +20,7 @@ function getReturnsWhere(req) {
       },
     };
   }
-  return { userId: req.user.id };
+  return { clientId: req.user.id };
 }
 
 router.get('/', authMiddleware, asyncHandler(async (req, res) => {
@@ -31,13 +31,13 @@ router.get('/', authMiddleware, asyncHandler(async (req, res) => {
   const returns = await prisma.returnRequest.findMany({
     where,
     include: {
-      user: { select: { id: true, firstName: true, lastName: true, phone: true } },
+      client: { select: { id: true, firstName: true, lastName: true, phone: true } },
       order: {
         select: {
           id: true,
           status: true,
           createdAt: true,
-          userId: true,
+          clientId: true,
         },
       },
       orderItem: {
@@ -63,26 +63,49 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
   }
 
   const order = await prisma.order.findFirst({
-    where: { id: orderId, userId: req.user.id },
-    include: { items: true },
+    where: { id: orderId, clientId: req.user.id },
+    include: { items: { include: { product: { select: { id: true, name: true } }, variant: { select: { id: true, unit: true } } } } },
   });
   if (!order) {
     return notFound(res, 'Order not found');
   }
 
-  if (!['delivered', 'dispatched'].includes(order.status)) {
-    return validationError(res, 'Returns can only be requested for dispatched or delivered orders');
+  // Only delivered orders are eligible for returns
+  if (order.status !== 'delivered') {
+    return validationError(res, 'Returns can only be requested for delivered orders');
   }
 
-  if (orderItemId && !order.items.find((item) => item.id === orderItemId)) {
-    return validationError(res, 'orderItemId does not belong to this order');
+  // 48-hour return window from deliveryDate
+  if (order.deliveryDate) {
+    const windowMs = 48 * 60 * 60 * 1000;
+    if (Date.now() - new Date(order.deliveryDate).getTime() > windowMs) {
+      return validationError(res, 'Return window has expired. Returns must be requested within 48 hours of delivery.');
+    }
+  }
+
+  // Prevent duplicate return requests on the same order
+  const existing = await prisma.returnRequest.findFirst({
+    where: { orderId, clientId: req.user.id, status: { notIn: ['rejected'] } },
+  });
+  if (existing) {
+    return validationError(res, 'A return request already exists for this order');
+  }
+
+  // Validate per-item if provided
+  let validatedItemId = null;
+  if (orderItemId) {
+    const item = order.items.find((i) => i.id === orderItemId);
+    if (!item) {
+      return validationError(res, 'orderItemId does not belong to this order');
+    }
+    validatedItemId = item.id;
   }
 
   const created = await prisma.returnRequest.create({
     data: {
       orderId,
-      orderItemId: orderItemId || null,
-      userId: req.user.id,
+      orderItemId: validatedItemId,
+      clientId: req.user.id,
       reason: String(reason).trim(),
       details: details ? String(details).trim() : null,
     },
@@ -141,7 +164,7 @@ router.patch('/:id', authMiddleware, requireRole('admin', 'farmer'), asyncHandle
       where: { id: req.params.id },
       data: { status },
       include: {
-        user: { select: { id: true, firstName: true, lastName: true, phone: true } },
+        client: { select: { id: true, firstName: true, lastName: true, phone: true } },
         order: { select: { id: true, status: true } },
         orderItem: {
           select: {

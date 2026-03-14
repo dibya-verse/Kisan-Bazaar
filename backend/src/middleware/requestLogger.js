@@ -28,8 +28,7 @@ function requestLogger(req, res, next) {
   });
 
   if (url.startsWith('/api/') && ['POST', 'PUT', 'PATCH'].includes(method) && req.body && Object.keys(req.body).length > 0) {
-    const bodyPreview = JSON.stringify(req.body).slice(0, 200);
-    console.log('[API] Request body:', bodyPreview + (bodyPreview.length >= 200 ? '...' : ''));
+    // Body logging removed for production privacy and log cleanliness
   }
 
   next();

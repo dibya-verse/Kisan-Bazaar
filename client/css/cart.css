@@ -181,3 +181,330 @@
 .kb-login-partner-link:hover {
   color: var(--kb-green);
 }
+
+/* ─── Checkout Modal (Blinkit-style) ────────────────────────────────────── */
+.kb-co-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  background: rgba(17, 24, 39, 0.55);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+@media (min-width: 640px) {
+  .kb-co-overlay {
+    align-items: center;
+    padding: 24px;
+  }
+}
+
+.kb-co-sheet {
+  width: min(100%, 540px);
+  max-height: 92dvh;
+  background: #fff;
+  border-radius: 28px 28px 0 0;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 -12px 48px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+
+@media (min-width: 640px) {
+  .kb-co-sheet {
+    border-radius: 28px;
+    max-height: 88dvh;
+  }
+}
+
+.kb-co-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid #f3f4f6;
+  flex-shrink: 0;
+}
+
+.kb-co-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: #111827;
+}
+
+.kb-co-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #9ca3af;
+  font-weight: 600;
+}
+
+.kb-co-close {
+  border: 0;
+  background: #f3f4f6;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+  font-size: 14px;
+  color: #6b7280;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kb-co-close:hover { background: #e5e7eb; }
+
+.kb-co-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 0 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.kb-co-section {
+  padding: 14px 20px;
+  border-bottom: 1px solid #f3f4f6;
+}
+
+.kb-co-label {
+  margin: 0 0 10px;
+  font-size: 10px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: #9ca3af;
+}
+
+.kb-co-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.kb-co-link {
+  border: 0;
+  background: transparent;
+  color: var(--kb-green);
+  font-size: 10px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* Order type tabs */
+.kb-co-tabs {
+  display: flex;
+  gap: 8px;
+  background: #f3f4f6;
+  border-radius: 14px;
+  padding: 4px;
+}
+
+.kb-co-tab {
+  flex: 1;
+  border: 0;
+  border-radius: 10px;
+  padding: 9px 8px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  background: transparent;
+  color: #6b7280;
+  transition: background 0.15s, color 0.15s;
+}
+
+.kb-co-tab.active {
+  background: #fff;
+  color: var(--kb-green);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+}
+
+/* Address grid */
+.kb-co-addr-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.kb-co-field-full {
+  grid-column: 1 / -1;
+}
+
+.kb-co-field-label {
+  display: block;
+  font-size: 9px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #9ca3af;
+  margin-bottom: 5px;
+}
+
+.kb-co-input {
+  width: 100%;
+  border: 1.5px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #111827;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.kb-co-input:focus {
+  border-color: var(--kb-green);
+  box-shadow: 0 0 0 3px rgba(47, 122, 42, 0.1);
+}
+
+.kb-co-input::placeholder { color: #d1d5db; }
+
+.kb-co-field-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #6b7280;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kb-co-select {
+  width: 100%;
+  border: 1.5px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #111827;
+  outline: none;
+  background: #fff;
+  cursor: pointer;
+}
+
+.kb-co-btn-sm {
+  border: 1.5px solid var(--kb-green);
+  background: transparent;
+  color: var(--kb-green);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 7px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  width: 100%;
+}
+
+/* Payment / slot chips */
+.kb-co-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.kb-co-chip {
+  border: 1.5px solid #e5e7eb;
+  background: #f9fafb;
+  color: #374151;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 7px 13px;
+  border-radius: 20px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.kb-co-chip.active {
+  border-color: var(--kb-green);
+  background: #f0fdf4;
+  color: var(--kb-green);
+}
+
+.kb-co-chip-empty {
+  font-size: 11px;
+  color: #9ca3af;
+  font-weight: 600;
+}
+
+/* Bill summary */
+.kb-co-bill {
+  background: #fafafa;
+}
+
+.kb-co-bill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  color: #374151;
+  padding: 4px 0;
+}
+
+.kb-co-bill-total {
+  padding-top: 10px;
+  margin-top: 6px;
+  border-top: 1px dashed #e5e7eb;
+  font-size: 15px;
+  font-weight: 900;
+  color: #111827;
+}
+
+/* Sticky footer */
+.kb-co-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-top: 1px solid #f3f4f6;
+  background: #fff;
+  flex-shrink: 0;
+}
+
+.kb-co-footer-meta {
+  display: flex;
+  flex-direction: column;
+}
+
+.kb-co-footer-total {
+  font-size: 1.2rem;
+  font-weight: 900;
+  color: #111827;
+}
+
+.kb-co-footer-items {
+  font-size: 10px;
+  color: #9ca3af;
+  font-weight: 600;
+}
+
+.kb-co-place-btn {
+  border: 0;
+  background: var(--kb-green);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 13px 22px;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+}
+
+.kb-co-place-btn:hover { background: var(--kb-green-dark); }
+.kb-co-place-btn:active { transform: scale(0.97); }
+.kb-co-place-btn:disabled { opacity: 0.7; cursor: wait; }
+
+/* mt-2 utility (used inline in html template) */
+.mt-2 { margin-top: 8px; }

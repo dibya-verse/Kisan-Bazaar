@@ -95,7 +95,7 @@ api.auth = {
   resetPassword: (body) => api.post(EP.AUTH.RESET_PASSWORD, body),
   changePassword: (body) => api.post(EP.AUTH.CHANGE_PASSWORD, body),
   sendOtp: (identifier) => {
-    const body = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier) ? { email: identifier } : { email: identifier, phone: identifier };
+    const body = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier) ? { email: identifier } : { phone: identifier };
     return api.post(EP.AUTH.SEND_OTP, body);
   },
   verifyOtp: (email, otp) => api.post(EP.AUTH.VERIFY_OTP, { email, otp }),
@@ -150,6 +150,10 @@ api.cart = {
   removeItem: (id) => api.delete(`${EP.CART.ITEMS}/${id}`),
 };
 
+
+api.config = {
+  getFees: () => api.get(EP.CONFIG?.FEES ?? '/config/fees'),
+};
 
 api.coupons = {
   validate: (code, cartTotal) => api.post(EP.COUPONS.VALIDATE, { code, cartTotal }),

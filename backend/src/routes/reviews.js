@@ -9,17 +9,17 @@ const defaultLimit = 20;
 router.get('/', async (req, res, next) => {
   try {
     const productId = req.query.productId;
-    const userId = req.query.userId;
+    const clientId = req.query.clientId || req.query.userId;
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || defaultLimit));
     const where = {};
     if (productId) where.productId = productId;
-    if (userId) where.userId = userId;
+    if (clientId) where.clientId = clientId;
 
     const [list, total] = await Promise.all([
       prisma.review.findMany({
         where,
-        include: { user: { select: { id: true, firstName: true, lastName: true } }, product: { select: { id: true, name: true } } },
+        include: { client: { select: { id: true, firstName: true, lastName: true } }, product: { select: { id: true, name: true } } },
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
         take: limit,
@@ -36,7 +36,7 @@ router.get('/:id', async (req, res, next) => {
   try {
     const review = await prisma.review.findUnique({
       where: { id: req.params.id },
-      include: { user: { select: { id: true, firstName: true, lastName: true } }, product: { select: { id: true, name: true } } },
+      include: { client: { select: { id: true, firstName: true, lastName: true } }, product: { select: { id: true, name: true } } },
     });
     if (!review) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Review not found', details: [] } });
     res.json({ success: true, data: review });
@@ -56,19 +56,19 @@ router.post('/', authMiddleware, async (req, res, next) => {
     }
     const r = Math.max(1, Math.min(5, parseInt(rating)));
     const existing = await prisma.review.findUnique({
-      where: { productId_userId: { productId, userId: req.user.id } },
+      where: { productId_clientId: { productId, clientId: req.user.id } },
     });
     if (existing) {
       const updated = await prisma.review.update({
         where: { id: existing.id },
         data: { rating: r, comment: comment || null },
-        include: { user: { select: { id: true, firstName: true, lastName: true } }, product: { select: { id: true, name: true } } },
+        include: { client: { select: { id: true, firstName: true, lastName: true } }, product: { select: { id: true, name: true } } },
       });
       return res.json({ success: true, data: updated });
     }
     const review = await prisma.review.create({
-      data: { productId, userId: req.user.id, rating: r, comment: comment || null },
-      include: { user: { select: { id: true, firstName: true, lastName: true } }, product: { select: { id: true, name: true } } },
+      data: { productId, clientId: req.user.id, rating: r, comment: comment || null },
+      include: { client: { select: { id: true, firstName: true, lastName: true } }, product: { select: { id: true, name: true } } },
     });
     res.status(201).json({ success: true, data: review });
   } catch (e) {
@@ -80,7 +80,7 @@ router.patch('/:id', authMiddleware, async (req, res, next) => {
   try {
     const review = await prisma.review.findUnique({ where: { id: req.params.id } });
     if (!review) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Review not found', details: [] } });
-    if (review.userId !== req.user.id) {
+    if (review.clientId !== req.user.id) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Not your review', details: [] } });
     }
     const { rating, comment } = req.body;
@@ -90,7 +90,7 @@ router.patch('/:id', authMiddleware, async (req, res, next) => {
         ...(rating != null && { rating: Math.max(1, Math.min(5, parseInt(rating))) }),
         ...(comment !== undefined && { comment }),
       },
-      include: { user: { select: { id: true, firstName: true, lastName: true } }, product: { select: { id: true, name: true } } },
+      include: { client: { select: { id: true, firstName: true, lastName: true } }, product: { select: { id: true, name: true } } },
     });
     res.json({ success: true, data: updated });
   } catch (e) {
@@ -102,7 +102,7 @@ router.delete('/:id', authMiddleware, async (req, res, next) => {
   try {
     const review = await prisma.review.findUnique({ where: { id: req.params.id } });
     if (!review) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Review not found', details: [] } });
-    if (review.userId !== req.user.id) {
+    if (review.clientId !== req.user.id) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Not your review', details: [] } });
     }
     await prisma.review.delete({ where: { id: req.params.id } });

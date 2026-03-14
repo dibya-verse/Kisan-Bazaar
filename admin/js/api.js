@@ -234,3 +234,8 @@ api.dashboard = {
   adminStats: () => api.get(EP.DASHBOARD.ADMIN_STATS),
   farmerStats: () => api.get(EP.DASHBOARD.FARMER_STATS),
 };
+
+api.config = {
+  getFees: () => api.get(EP.CONFIG.FEES),
+  updateFees: (body) => api.patch(EP.CONFIG.FEES, body),
+};

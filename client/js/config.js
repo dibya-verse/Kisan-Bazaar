@@ -51,6 +51,9 @@ export const AppConfig = {
       ADDRESSES: '/profile/addresses',
       PAYMENTS: '/profile/payments'
     },
+    CONFIG: {
+      FEES: '/config/fees'
+    },
     UPLOAD: {
       IMAGE: '/upload'
     },

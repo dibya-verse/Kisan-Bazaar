@@ -7,8 +7,9 @@ const router = express.Router();
 
 // Admin Stats
 router.get('/admin/stats', authMiddleware, requireRole('admin'), asyncHandler(async (req, res) => {
-  const [userCount, orderCount, productCount, totalSales] = await Promise.all([
+  const [userCount, clientCount, orderCount, productCount, totalSales] = await Promise.all([
     prisma.user.count(),
+    prisma.client.count(),
     prisma.order.count(),
     prisma.product.count(),
     prisma.order.aggregate({
@@ -20,13 +21,14 @@ router.get('/admin/stats', authMiddleware, requireRole('admin'), asyncHandler(as
   const recentOrders = await prisma.order.findMany({
     take: 5,
     orderBy: { createdAt: 'desc' },
-    include: { user: { select: { firstName: true, lastName: true } } }
+    include: { client: { select: { firstName: true, lastName: true, phone: true } } }
   });
 
   res.json({
     success: true,
     data: {
       users: userCount,
+      clients: clientCount,
       orders: orderCount,
       products: productCount,
       totalSales: totalSales._sum.total || 0,

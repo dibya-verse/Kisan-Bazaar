@@ -333,7 +333,20 @@ async function main() {
     },
   });
 
-  console.log("Seed completed: farmer-direct catalog (Vegetables, Fruits, Grains & Pulses, Dairy, Organic, Herbs & Spices), 15+ products per category, users, coupons.");
+  await prisma.siteConfig.upsert({
+    where: { key: "platformFees" },
+    update: {},
+    create: {
+      key: "platformFees",
+      value: JSON.stringify({
+        handlingCharge: 5,
+        deliveryCharge: 15,
+        deliveryFreeAboveAmount: 500,
+      }),
+    },
+  });
+
+  console.log("Seed completed: farmer-direct catalog (Vegetables, Fruits, Grains & Pulses, Dairy, Organic, Herbs & Spices), 15+ products per category, users, coupons, platform fees config.");
 }
 
 main()

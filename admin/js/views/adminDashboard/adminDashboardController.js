@@ -37,6 +37,11 @@ export async function initAdminDashboardController(container) {
     showToast('Dashboard refreshed');
   });
 
+  container.querySelector('#admin-refresh-orders')?.addEventListener('click', async () => {
+    await loadData(container);
+    showToast('Orders refreshed');
+  });
+
   // Tab switching
   container.querySelectorAll('.dash-tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -54,7 +59,23 @@ export async function initAdminDashboardController(container) {
         b.classList.toggle('text-gray-400', !isActive);
       });
       if (tab === 'vouchers') loadVouchers(container);
+      if (tab === 'fees') loadFees(container);
     });
+  });
+
+  container.querySelector('#admin-fees-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const body = {
+      handlingCharge: Number(form.handlingCharge?.value) ?? 0,
+      deliveryCharge: Number(form.deliveryCharge?.value) ?? 0,
+      deliveryFreeAboveAmount: Number(form.deliveryFreeAboveAmount?.value) ?? 500,
+    };
+    const ok = await runSafe(async () => {
+      await api.config.updateFees(body);
+      return true;
+    }, { errorMessage: 'Failed to save fees' });
+    if (ok) showToast('Platform fees updated');
   });
 
   // Platform vouchers: Create button
@@ -63,6 +84,18 @@ export async function initAdminDashboardController(container) {
   });
 
   await loadData(container);
+}
+
+async function loadFees(container) {
+  const res = await runSafe(() => api.config.getFees(), { errorMessage: 'Failed to load fees' });
+  if (!res?.data) return;
+  const d = res.data;
+  const handling = container.querySelector('#fee-handling');
+  const delivery = container.querySelector('#fee-delivery');
+  const freeAbove = container.querySelector('#fee-free-above');
+  if (handling) handling.value = d.handlingCharge ?? 0;
+  if (delivery) delivery.value = d.deliveryCharge ?? 0;
+  if (freeAbove) freeAbove.value = d.deliveryFreeAboveAmount ?? 500;
 }
 
 async function loadData(container) {
@@ -76,16 +109,29 @@ async function loadData(container) {
   const [statsRes, categoriesRes, productsRes, ordersRes, returnsRes] = results;
 
   const stats = statsRes.status === 'fulfilled' && statsRes.value?.data ? statsRes.value.data : null;
-  const categories = categoriesRes.status === 'fulfilled' && categoriesRes.value?.data ? categoriesRes.value.data : [];
-  const products = productsRes.status === 'fulfilled' && productsRes.value?.data ? productsRes.value.data : [];
-  const ordersList = ordersRes.status === 'fulfilled' && ordersRes.value?.data ? ordersRes.value.data : [];
+  let categories = categoriesRes.status === 'fulfilled' && categoriesRes.value?.data ? categoriesRes.value.data : [];
+  let products = productsRes.status === 'fulfilled' && productsRes.value?.data ? productsRes.value.data : [];
+  let ordersList = ordersRes.status === 'fulfilled' && ordersRes.value?.data ? ordersRes.value.data : [];
   const returnsList = returnsRes.status === 'fulfilled' && returnsRes.value?.data ? returnsRes.value.data : [];
 
-  const recentOrders = stats?.recentOrders || ordersList;
-  const unassigned = ordersList.filter((o) => ['pending', 'accepted', 'dispatched'].includes(o.status) && !o.assignment).slice(0, 8);
+  // Sort orders by date (newest first)
+  ordersList = [...ordersList].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  const recentOrders = stats?.recentOrders?.length ? [...stats.recentOrders].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)) : ordersList.slice(0, 10);
+  const unassigned = ordersList.filter((o) => ['pending', 'accepted', 'dispatched'].includes(o.status) && !o.assignment).slice(0, 20);
+
+  // Sort categories by name
+  categories = [...categories].sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
+  // Sort products by category name then product name
+  products = [...products].sort((a, b) => {
+    const catA = (a.category?.name ?? a.categoryName ?? '').toString();
+    const catB = (b.category?.name ?? b.categoryName ?? '').toString();
+    if (catA !== catB) return catA.localeCompare(catB, undefined, { sensitivity: 'base' });
+    return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+  });
 
   renderStats(container, stats || {});
   renderOrdersTable(container, recentOrders);
+  renderOrdersTableFull(container, ordersList);
   renderCategoriesGrid(container, categories);
   renderProductsTable(container, products);
   renderUnassignedQueue(container, unassigned);
@@ -125,6 +171,12 @@ function renderStats(container, stats = {}) {
 
 function renderOrdersTable(container, orders = []) {
   const tbody = container.querySelector('#orders-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = renderOrdersRows(orders);
+}
+
+function renderOrdersTableFull(container, orders = []) {
+  const tbody = container.querySelector('#orders-tbody-full');
   if (!tbody) return;
   tbody.innerHTML = renderOrdersRows(orders);
 }

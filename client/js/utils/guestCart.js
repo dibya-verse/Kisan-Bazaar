@@ -17,7 +17,11 @@ function toKey(productId, variantId = null) {
   return `${productId}::${variantId || 'base'}`;
 }
 
-function computeBill(items) {
+/**
+ * Platform fees from admin config. If not provided, uses defaults.
+ * @param {{ handlingCharge?: number, deliveryCharge?: number, deliveryFreeAboveAmount?: number }|null} fees
+ */
+function computeBill(items, fees = null) {
   let mrpTotal = 0;
   let itemTotal = 0;
 
@@ -30,8 +34,12 @@ function computeBill(items) {
   });
 
   const productDiscount = Math.max(0, mrpTotal - itemTotal);
-  const handlingCharge = items.length > 0 ? 5 : 0;
-  const deliveryCharge = itemTotal > 0 && itemTotal < 500 ? 15 : 0;
+  const handling = fees && Number.isFinite(fees.handlingCharge) ? fees.handlingCharge : 5;
+  const deliveryRate = fees && Number.isFinite(fees.deliveryCharge) ? fees.deliveryCharge : 15;
+  const freeAbove = fees && Number.isFinite(fees.deliveryFreeAboveAmount) ? fees.deliveryFreeAboveAmount : 500;
+  const handlingCharge = items.length > 0 ? handling : 0;
+  const deliveryCharge =
+    itemTotal > 0 && (freeAbove == null || itemTotal < freeAbove) ? deliveryRate : 0;
   const billTotal = itemTotal + handlingCharge + deliveryCharge;
 
   return {
@@ -45,9 +53,9 @@ function computeBill(items) {
   };
 }
 
-function normalizeCart(raw) {
+function normalizeCart(raw, fees = null) {
   const items = (raw.items || []).filter((item) => item.quantity > 0);
-  const billDetails = computeBill(items);
+  const billDetails = computeBill(items, fees);
   return {
     id: 'guest-cart',
     isGuest: true,
@@ -63,8 +71,11 @@ function findVariant(product, variantId) {
   return (product.variants || []).find((v) => v.id === variantId) || null;
 }
 
-export function getGuestCart() {
-  return normalizeCart(readRaw());
+/**
+ * @param {{ handlingCharge?: number, deliveryCharge?: number, deliveryFreeAboveAmount?: number }|null} fees - from api.config.getFees(); if null, uses defaults
+ */
+export function getGuestCart(fees = null) {
+  return normalizeCart(readRaw(), fees);
 }
 
 export function getGuestCartSummary() {

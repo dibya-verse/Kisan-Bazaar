@@ -366,7 +366,8 @@ function bindRegisterFlow(container, screen, onboardingUi) {
     spinner?.classList.remove('hidden');
 
     try {
-      const { data } = await api.auth.verifyOtp(currentEmail, otp);
+      // Post-registration OTP verification: use login-otp (backend has no separate /auth/verify-otp).
+      const { data } = await api.auth.loginOtp(currentEmail, otp);
       const role = data?.user?.role;
       const allowedRoles = ['admin', 'farmer', 'delivery'];
       if (!role || !allowedRoles.includes(role)) {

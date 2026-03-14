@@ -1,15 +1,28 @@
 import { icons } from '../utils/icons.js';
 import { getImageSrc } from '../api.js';
 import { isInWishlist } from '../utils/wishlist.js';
+import { navigateTo } from '../router.js';
+
+function discountPercent(price, mrp) {
+  if (!mrp || mrp <= 0 || price >= mrp) return 0;
+  return Math.round(((mrp - price) / mrp) * 100);
+}
 
 export function createProductCard(product, onAddToCart, onToggleWishlist) {
   const card = document.createElement('div');
-  card.className = 'kb-product-card';
-  
-  const isAvailable = product.stock >= 1 || (product.variants && product.variants.some(v => v.stock > 0));
+  card.className = 'kb-product-card cursor-pointer';
+  card.setAttribute('data-product-id', product.id);
+
+  const variants = (product.variants || []).filter((v) => v.isActive !== false && v.stock > 0);
+  const hasVariants = variants.length > 0;
+  const isAvailable = product.stock >= 1 || hasVariants;
   const inWishlist = isInWishlist(product.id);
-  
-  let selectedVariantId = product.variants?.[0]?.id || null;
+  let selectedVariantId = variants[0]?.id || null;
+
+  const displayPrice = hasVariants ? Math.min(...variants.map((v) => v.price)) : product.price;
+  const displayMrp = hasVariants ? Math.min(...variants.map((v) => v.mrp || v.price)) : (product.mrp || product.price);
+  const discount = discountPercent(displayPrice, displayMrp);
+  const priceLabel = hasVariants ? `From ₹${displayPrice}` : `₹${product.price}`;
 
   card.innerHTML = `
     <div class="kb-product-image-wrap">
@@ -18,6 +31,7 @@ export function createProductCard(product, onAddToCart, onToggleWishlist) {
       <div class="kb-product-badge">
         <span>15 mins</span>
       </div>
+      ${discount > 0 ? `<div class="kb-product-discount-badge text-[10px] font-black bg-green-500 text-white px-1.5 py-0.5 rounded">${discount}% OFF</div>` : ''}
 
       <button class="wish-btn kb-product-wish" type="button">
         <span class="${inWishlist ? 'text-red-500' : 'text-gray-400'}">
@@ -30,11 +44,12 @@ export function createProductCard(product, onAddToCart, onToggleWishlist) {
 
     <div class="kb-product-info">
       <h4 class="kb-product-name">${product.name}</h4>
-      <p class="kb-product-unit card-unit-text">${product.unit}</p>
+      <p class="kb-product-unit card-unit-text">${hasVariants ? variants.map((v) => v.unit).join(', ') : product.unit}</p>
       
       <div class="kb-product-footer">
         <div>
-          <span class="kb-product-price card-price-text">₹${product.price}</span>
+          <span class="kb-product-price card-price-text">${priceLabel}</span>
+          ${displayMrp > displayPrice ? `<span class="text-gray-400 text-xs line-through ml-0.5">₹${displayMrp}</span>` : ''}
         </div>
 
         ${isAvailable ? `
@@ -95,6 +110,11 @@ export function createProductCard(product, onAddToCart, onToggleWishlist) {
   card.querySelector('.wish-btn')?.addEventListener('click', (e) => {
     e.stopPropagation();
     onToggleWishlist(product.id);
+  });
+
+  card.addEventListener('click', (e) => {
+    if (e.target.closest('.add-to-cart') || e.target.closest('.stepper') || e.target.closest('.wish-btn')) return;
+    navigateTo(`#/product/${product.id}`);
   });
 
   return card;

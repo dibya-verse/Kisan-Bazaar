@@ -18,6 +18,7 @@ export const AppConfig = {
       RESET_PASSWORD: "/auth/reset-password",
       CHANGE_PASSWORD: "/auth/change-password",
       SEND_OTP: "/auth/send-otp",
+      // Backend has no POST /auth/verify-otp; use LOGIN_OTP for OTP verification (login + post-registration).
       VERIFY_OTP: "/auth/verify-otp",
     },
     CATEGORIES: { BASE: "/categories", BY_ID: (id) => `/categories/${id}` },
@@ -47,6 +48,9 @@ export const AppConfig = {
     DASHBOARD: {
       ADMIN_STATS: "/dashboard/admin/stats",
       FARMER_STATS: "/dashboard/farmer/stats",
+    },
+    CONFIG: {
+      FEES: "/config/fees",
     },
   },
 };

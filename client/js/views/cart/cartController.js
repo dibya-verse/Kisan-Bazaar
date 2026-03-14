@@ -28,6 +28,8 @@ export function initCartDrawerController() {
   closeBtn.addEventListener('click', close);
   browseBtn.addEventListener('click', close);
 
+  // Guest checkout: OTP modal → on success sync guest cart, refresh, then open checkout.
+  // We do not return early on success; we always run refreshCartDrawer + openCheckoutModal below.
   container.querySelector('#cart-checkout-btn').addEventListener('click', async () => {
     if (!cart?.items?.length) {
       showToast('Add items to continue', 'error');
@@ -48,7 +50,7 @@ export function initCartDrawerController() {
       }
     }
 
-    // After login, cart is refreshed; open checkout with current cart
+    // After login (or already logged in), refresh cart and open checkout modal.
     await refreshCartDrawer();
     await openCheckoutModal({
       cart,
@@ -103,7 +105,14 @@ async function updateDeliveryAddress() {
 
 export async function refreshCartDrawer() {
   if (!api.isLoggedIn()) {
-    cart = getGuestCart();
+    let fees = null;
+    try {
+      const res = await api.config.getFees();
+      fees = res?.data ?? null;
+    } catch (_) {
+      // Use default fees if config endpoint fails
+    }
+    cart = getGuestCart(fees);
     renderItems();
     updateTally();
     return;

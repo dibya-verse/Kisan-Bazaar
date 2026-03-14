@@ -14,6 +14,7 @@ const ROUTES = {
   '/': renderLogin,
   '/login': renderLogin,
   '/login-partner': renderLogin,
+  '/register-partner': renderLogin,
   '/admin': renderAdminDashboard,
   '/farmer': renderFarmerDashboard,
   '/delivery': renderDeliveryPortal,
@@ -24,12 +25,13 @@ const TITLES = {
   '/': 'KisanBazaar Admin - Login',
   '/login': 'KisanBazaar Admin - Login',
   '/login-partner': 'KisanBazaar Admin - Login',
+  '/register-partner': 'KisanBazaar Admin - Partner Sign Up',
   '/admin': 'KisanBazaar Admin - Dashboard',
   '/farmer': 'KisanBazaar - Farmer Dashboard',
   '/delivery': 'KisanBazaar - Delivery Portal',
 };
 
-const PUBLIC_PATHS = new Set(['', '/', '/login', '/login-partner']);
+const PUBLIC_PATHS = new Set(['', '/', '/login', '/login-partner', '/register-partner']);
 const ROLE_ALLOWED_PATHS = {
   admin: new Set(['/admin', '/farmer', '/delivery']),
   farmer: new Set(['/farmer']),
@@ -74,7 +76,7 @@ async function run() {
     return;
   }
 
-  if (pathKey === '/login-partner' && isLoggedIn) {
+  if ((pathKey === '/login-partner' || pathKey === '/register-partner') && isLoggedIn) {
     navigateTo(getDefaultPathByRole(user));
     return;
   }

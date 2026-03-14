@@ -23,7 +23,18 @@ async function authMiddleware(req, res, next) {
   const token = authHeader.slice(7);
   try {
     const decoded = jwt.verify(token, req.app.get('jwtSecret'));
-    const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
+    
+    // Check User (Staff/Farmer/Delivery)
+    let user = await prisma.user.findUnique({ where: { id: decoded.userId } });
+    
+    // If not found, check Client (Consumer)
+    if (!user) {
+      const client = await prisma.client.findUnique({ where: { id: decoded.userId } });
+      if (client) {
+        user = { ...client, role: 'consumer' };
+      }
+    }
+
     if (!user) return sendUnauthorized(res);
     req.user = user;
     next();
