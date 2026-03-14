@@ -11,14 +11,15 @@ export function getAccessDeniedTemplate() {
 }
 
 export function getDeliveryCardTemplate(order, assignmentStatus, statusLabel) {
-  const addressStr = order.shippingAddress ? [order.shippingAddress.addressLine, order.shippingAddress.city, order.shippingAddress.state, order.shippingAddress.pincode].filter(Boolean).join(', ') : (order.user?.location || 'See order manifest');
+  const customer = order.client || order.user || {};
+  const addressStr = order.shippingAddress ? [order.shippingAddress.addressLine, order.shippingAddress.city, order.shippingAddress.state, order.shippingAddress.pincode].filter(Boolean).join(', ') : (customer.location || 'See order manifest');
   const isUnassigned = assignmentStatus === 'unassigned';
   const primaryBtnClass = isUnassigned ? 'bg-gray-200 text-gray-500 cursor-not-allowed' : 'bg-gray-900 text-white hover:bg-black';
   const primaryBtnText = isUnassigned ? 'Awaiting Assignment' : assignmentStatus === 'assigned' ? 'Accept Package' : assignmentStatus === 'accepted' ? 'Mark Out For Delivery' : 'Complete Delivery';
   const showSecondary = assignmentStatus !== 'out_for_delivery' && assignmentStatus !== 'delivered' && assignmentStatus !== 'unassigned';
 
-  const callBtn = `<a href="tel:${order.user?.phone || ''}" class="w-10 h-10 flex items-center justify-center bg-gray-100 text-gray-700 rounded-xl hover:bg-green-100 hover:text-green-700 transition" title="Call Customer">📞</a>`;
-  const mapBtn = `<a href="https://maps.google.com/?q=${encodeURIComponent(addressStr)}" target="_blank" class="w-10 h-10 flex items-center justify-center bg-gray-100 text-gray-700 rounded-xl hover:bg-blue-100 hover:text-blue-700 transition" title="Navigate">🗺️</a>`;
+  const callBtn = `<a href="tel:${customer.phone || ''}" class="w-10 h-10 flex items-center justify-center bg-gray-100 text-gray-700 rounded-xl hover:bg-green-100 hover:text-green-700 transition" title="Call Customer"><span class="inline-flex [&_svg]:w-5 [&_svg]:h-5">${icons.phone}</span></a>`;
+  const mapBtn = `<a href="https://maps.google.com/?q=${encodeURIComponent(addressStr)}" target="_blank" rel="noopener" class="w-10 h-10 flex items-center justify-center bg-gray-100 text-gray-700 rounded-xl hover:bg-blue-100 hover:text-blue-700 transition" title="Navigate"><span class="inline-flex [&_svg]:w-5 [&_svg]:h-5">${icons.mapPin}</span></a>`;
 
   return `
       <div class="absolute top-0 right-0 p-6">
@@ -29,17 +30,17 @@ export function getDeliveryCardTemplate(order, assignmentStatus, statusLabel) {
         <h4 class="text-xl font-black text-gray-900 leading-none">#${order.id.slice(-6).toUpperCase()}</h4>
       </div>
       
-      <div class="space-y-3 mb-8">
+      <div class="space-y-3 flex-1 min-h-0">
         <div class="flex items-center gap-4 p-4 bg-gray-50/80 rounded-2xl border border-gray-100/50">
-          <span class="w-10 h-10 flex items-center justify-center bg-white text-green-600 rounded-xl shadow-sm">${icons.user || '👤'}</span>
+          <span class="w-10 h-10 flex items-center justify-center bg-white text-green-600 rounded-xl shadow-sm flex-shrink-0 [&_svg]:w-5 [&_svg]:h-5">${icons.user}</span>
           <div class="flex-1 min-w-0">
-            <p class="text-xs font-black text-gray-900 truncate">${order.user?.firstName || 'User'} ${order.user?.lastName || ''}</p>
-            <p class="text-[10px] text-gray-500 font-bold mt-0.5 tracking-tight">${order.user?.phone || 'No phone'}</p>
+            <p class="text-xs font-black text-gray-900 truncate">${customer.firstName || 'User'} ${customer.lastName || ''}</p>
+            <p class="text-[10px] text-gray-500 font-bold mt-0.5 tracking-tight">${customer.phone || 'No phone'}</p>
           </div>
           ${callBtn}
         </div>
         <div class="flex items-center gap-4 p-4 bg-gray-50/80 rounded-2xl border border-gray-100/50">
-          <span class="w-10 h-10 flex items-center justify-center text-blue-600 rounded-xl bg-white shadow-sm">${icons.mapPin || '📍'}</span>
+          <span class="w-10 h-10 flex items-center justify-center text-blue-600 rounded-xl bg-white shadow-sm flex-shrink-0 [&_svg]:w-5 [&_svg]:h-5">${icons.mapPin}</span>
           <div class="flex-1 min-w-0">
             <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-0.5">Destination</p>
             <p class="text-[11px] text-gray-700 font-bold leading-relaxed truncate">${addressStr}</p>
@@ -48,7 +49,7 @@ export function getDeliveryCardTemplate(order, assignmentStatus, statusLabel) {
         </div>
       </div>
 
-      <div class="space-y-2 mt-auto">
+      <div class="space-y-2 mt-auto pt-4 flex-shrink-0">
         <button type="button" class="verify-btn primary-action w-full ${primaryBtnClass} py-4 rounded-xl font-black text-xs uppercase tracking-widest shadow-lg transition-all flex items-center justify-center gap-3" data-id="${order.id}" data-status="${assignmentStatus}" ${isUnassigned ? 'disabled' : ''}>
           ${primaryBtnText}
         </button>

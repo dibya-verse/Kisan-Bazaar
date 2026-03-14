@@ -10,7 +10,7 @@ import { renderOrdersLayout, renderOrderCard } from './ordersLayout.js';
 
 let orderStatusFilter = '';
 
-// ── 6-Stage Timeline ─────────────────────────────────────────────────────────
+// ── Timeline: delivery (5 steps) vs pickup (4 steps, no delivery leg) ─────────
 
 const TIMELINE_STAGES = [
   { key: 'pending',          label: 'Order Placed' },
@@ -18,6 +18,13 @@ const TIMELINE_STAGES = [
   { key: 'dispatched',       label: 'Dispatched' },
   { key: 'out_for_delivery', label: 'Out for Delivery' },
   { key: 'delivered',        label: 'Delivered' },
+];
+
+const PICKUP_TIMELINE_STAGES = [
+  { key: 'pending',    label: 'Order Placed' },
+  { key: 'accepted',   label: 'Accepted' },
+  { key: 'dispatched', label: 'Ready for Pickup' },
+  { key: 'delivered',  label: 'Picked up' },
 ];
 
 function buildTimeline(order) {
@@ -33,12 +40,15 @@ function buildTimeline(order) {
     `;
   }
 
-  const currentIndex = TIMELINE_STAGES.findIndex(s => s.key === order.status);
+  const isPickup = order.orderType === 'pickup';
+  const stages = isPickup ? PICKUP_TIMELINE_STAGES : TIMELINE_STAGES;
+  const statusForIndex = isPickup && order.status === 'out_for_delivery' ? 'dispatched' : order.status;
+  const currentIndex = stages.findIndex(s => s.key === statusForIndex);
 
-  return TIMELINE_STAGES.map((stage, i) => {
+  return stages.map((stage, i) => {
     const isDone = currentIndex >= 0 && i <= currentIndex;
     const isCurrent = i === currentIndex;
-    const isLast = i === TIMELINE_STAGES.length - 1;
+    const isLast = i === stages.length - 1;
 
     // Timestamp hints
     let hint = '';
@@ -67,7 +77,7 @@ function buildTimeline(order) {
 
 function showOrderDetailModal(orderId, container) {
   const overlay = document.createElement('div');
-  overlay.className = 'fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[300] flex items-center justify-center p-6 fade-in';
+  overlay.className = 'fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[300] flex items-center justify-center p-4 sm:p-6 overflow-y-auto';
   overlay.innerHTML = getOrderDetailModalLayout();
 
   document.body.appendChild(overlay);
@@ -87,7 +97,7 @@ function showOrderDetailModal(orderId, container) {
         </div>
         <div class="flex-1 min-w-0">
           <p class="font-black text-gray-900 text-sm truncate">${i.product?.name || 'Item'}</p>
-          <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest">${i.quantity} × ₹${i.price}</p>
+          <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest">${i.quantity} × ₹${Number(i.price).toFixed(2)}</p>
           ${i.variant ? `<p class="text-[10px] text-gray-400 font-bold">${i.variant.unit}</p>` : ''}
         </div>
         <p class="font-black text-gray-900">₹${(i.price * i.quantity).toFixed(2)}</p>

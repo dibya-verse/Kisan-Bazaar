@@ -109,7 +109,7 @@ export async function openCheckoutModal({ cart, onPlaced }) {
         <section class="kb-co-section">
           <p class="kb-co-label">Payment</p>
           <div id="co-payment-chips" class="kb-co-chips">
-            <button type="button" class="kb-co-chip active" data-pay="">💵 Cash on Delivery</button>
+            <button type="button" class="kb-co-chip active" data-pay=""><span class="kb-co-chip-icon">${icons.creditCard}</span> Cash on Delivery</button>
           </div>
         </section>
 
@@ -119,18 +119,18 @@ export async function openCheckoutModal({ cart, onPlaced }) {
             <span>Items total</span>
             <span>₹${cart?.billDetails?.itemTotal ?? cart?.totalAmount ?? 0}</span>
           </div>
-          <div class="kb-co-bill-row">
+          <div class="kb-co-bill-row" id="co-delivery-row">
             <span>Delivery fee</span>
             <span id="co-delivery-fee" class="text-green-600 font-bold">FREE</span>
           </div>
           ${
             (cart?.billDetails?.couponDiscount ?? 0) > 0
-              ? `<div class="kb-co-bill-row text-green-600"><span>Coupon (${cart.couponCode})</span><span>−₹${cart.billDetails.couponDiscount}</span></div>`
+              ? `<div class="kb-co-bill-row text-green-600"><span>Coupon (${cart?.couponCode || ''})</span><span>−₹${cart?.billDetails?.couponDiscount ?? 0}</span></div>`
               : ''
           }
           <div class="kb-co-bill-row kb-co-bill-total">
             <span>Total payable</span>
-            <span>₹${cart?.billDetails?.billTotal ?? 0}</span>
+            <span id="co-bill-total">₹${cart?.billDetails?.billTotal ?? 0}</span>
           </div>
         </section>
 
@@ -139,7 +139,7 @@ export async function openCheckoutModal({ cart, onPlaced }) {
       <!-- Sticky footer CTA -->
       <div class="kb-co-footer">
         <div class="kb-co-footer-meta">
-          <span class="kb-co-footer-total">₹${cart?.billDetails?.billTotal ?? 0}</span>
+          <span class="kb-co-footer-total" id="co-footer-total">₹${cart?.billDetails?.billTotal ?? 0}</span>
           <span class="kb-co-footer-items">${cart?.items?.length || 0} item(s)</span>
         </div>
         <button type="button" id="co-place-btn" class="kb-co-place-btn">Place Order →</button>
@@ -162,12 +162,29 @@ export async function openCheckoutModal({ cart, onPlaced }) {
   // ── order type toggle ─────────────────────────────────────────────────────
   let orderType = 'delivery';
   const deliveryPanel = overlay.querySelector('#co-delivery-panel');
+  const itemTotal = Number(cart?.billDetails?.itemTotal ?? 0);
+  const handling = Number(cart?.billDetails?.handlingCharge ?? 0);
+  const deliveryFee = Number(cart?.billDetails?.deliveryCharge ?? 0);
+  const couponDiscount = Number(cart?.billDetails?.couponDiscount ?? 0);
+
+  function updateCheckoutBill() {
+    const delivery = orderType === 'pickup' ? 0 : deliveryFee;
+    const total = Math.max(0, itemTotal + handling + delivery - couponDiscount);
+    const feeEl = overlay.querySelector('#co-delivery-fee');
+    const totalEl = overlay.querySelector('#co-bill-total');
+    const footerTotalEl = overlay.querySelector('#co-footer-total');
+    if (feeEl) feeEl.textContent = orderType === 'pickup' ? '₹0' : (deliveryFee > 0 ? `₹${deliveryFee.toFixed(2)}` : 'FREE');
+    if (totalEl) totalEl.textContent = `₹${total.toFixed(2)}`;
+    if (footerTotalEl) footerTotalEl.textContent = `₹${total.toFixed(2)}`;
+  }
+
   overlay.querySelectorAll('.kb-co-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
       overlay.querySelectorAll('.kb-co-tab').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       orderType = btn.dataset.type;
       if (deliveryPanel) deliveryPanel.style.display = orderType === 'delivery' ? '' : 'none';
+      updateCheckoutBill();
     });
   });
 
@@ -205,13 +222,14 @@ export async function openCheckoutModal({ cart, onPlaced }) {
   // ── payment chips ─────────────────────────────────────────────────────────
   function buildPaymentChips(payments = []) {
     const chipWrap = overlay.querySelector('#co-payment-chips');
+    const codLabel = `<span class="kb-co-chip-icon inline-flex [&_svg]:w-4 [&_svg]:h-4">${icons.creditCard}</span> Cash on Delivery`;
     const extras = payments.map((p) => {
       const label = p.type === 'upi'
-        ? `📲 UPI · ${p.upiId || p.provider || 'Saved'}`
-        : `💳 Card ·••••${p.last4 || (p.provider || '')}`;
+        ? `<span class="kb-co-chip-icon inline-flex [&_svg]:w-4 [&_svg]:h-4">${icons.creditCard}</span> UPI · ${p.upiId || p.provider || 'Saved'}`
+        : `<span class="kb-co-chip-icon inline-flex [&_svg]:w-4 [&_svg]:h-4">${icons.creditCard}</span> Card ·••• ${p.last4 || (p.provider || '')}`;
       return `<button type="button" class="kb-co-chip" data-pay="${p.id}">${label}</button>`;
     }).join('');
-    chipWrap.innerHTML = `<button type="button" class="kb-co-chip active" data-pay="">💵 Cash on Delivery</button>${extras}`;
+    chipWrap.innerHTML = `<button type="button" class="kb-co-chip active" data-pay="">${codLabel}</button>${extras}`;
     chipWrap.querySelectorAll('.kb-co-chip').forEach((btn) => {
       btn.addEventListener('click', () => {
         chipWrap.querySelectorAll('.kb-co-chip').forEach((b) => b.classList.remove('active'));
@@ -280,10 +298,7 @@ export async function openCheckoutModal({ cart, onPlaced }) {
     buildPaymentChips(payments);
     buildSlotChips(slots);
 
-    // Update delivery fee display
-    const fee = Number(cart?.billDetails?.deliveryCharge ?? 0);
-    const feeEl = overlay.querySelector('#co-delivery-fee');
-    if (feeEl) feeEl.textContent = fee > 0 ? `₹${fee.toFixed(2)}` : 'FREE';
+    updateCheckoutBill();
 
   } catch (e) {
     showToast('Could not load checkout details. Please retry.', 'error');
@@ -323,8 +338,7 @@ export async function openCheckoutModal({ cart, onPlaced }) {
     placeBtn.textContent = 'Placing…';
 
     try {
-      // Optionally save address if checkbox ticked
-      let addressId;
+      let addressId = orderType === 'delivery' ? (savedSelect?.value || null) : null;
       const saveAddr = overlay.querySelector('#co-save-addr')?.checked;
       if (orderType === 'delivery' && saveAddr) {
         try {

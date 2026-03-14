@@ -10,26 +10,6 @@ import {
 } from './onboardingComponents.js';
 
 export function getAuthScreenConfig(path) {
-  if (path === '/login-partner') {
-    return {
-      mode: 'login',
-      audience: 'partner',
-      heading: 'Partner Login',
-      subtitle: 'Farmer and delivery partners sign in from this secured portal.',
-      footer: 'Need an account? <a href="#/register-partner" class="auth-inline-link">Start partner onboarding</a>',
-    };
-  }
-
-  if (path === '/register-partner') {
-    return {
-      mode: 'register',
-      audience: 'partner',
-      heading: 'Partner Onboarding',
-      subtitle: 'Choose farmer or delivery partner and complete the guided setup.',
-      footer: 'Already onboarded? <a href="#/login-partner" class="auth-inline-link">Go to partner login</a>',
-    };
-  }
-
   if (path === '/register-consumer') {
     return {
       mode: 'register',
@@ -47,6 +27,30 @@ export function getAuthScreenConfig(path) {
     subtitle: 'Sign in with your mobile/email and continue shopping.',
     footer: 'New customer? <a href="#/register-consumer" class="auth-inline-link">Create account</a>',
   };
+}
+
+/** Consumer-only: phone + OTP (no email, no password, login = register) */
+export function getConsumerPhoneOtpContent(icons) {
+  return `
+    <section id="consumer-phone-step" class="auth-step-block">
+      <label class="auth-label">Mobile number</label>
+      <div class="auth-input-wrap">
+        <span class="auth-input-icon">${icons.phone || ''}</span>
+        <input type="tel" id="consumer-phone" class="auth-input" placeholder="10-digit number only" maxlength="10" inputmode="numeric" pattern="[0-9]*" autocomplete="tel"/>
+      </div>
+      <p class="auth-error hidden" id="consumer-phone-err"></p>
+      <button type="button" id="consumer-send-otp" class="auth-btn auth-btn--primary">Send OTP</button>
+    </section>
+    <section id="consumer-otp-step" class="auth-step-block hidden">
+      <button type="button" class="auth-link-btn back-to-phone">← Back</button>
+      <p class="auth-helper mb-4">We sent a 6-digit code to your number. Enter it below.</p>
+      <div class="consumer-otp-row flex gap-2 justify-center mb-4">
+        ${[0,1,2,3,4,5].map(i => `<input type="text" class="consumer-otp-box w-12 h-14 text-center text-xl font-black border-2 border-gray-200 rounded-xl focus:border-green-500 focus:ring-2 focus:ring-green-200 outline-none" maxlength="1" inputmode="numeric" data-idx="${i}"/>`).join('')}
+      </div>
+      <button type="button" id="consumer-verify" class="auth-btn auth-btn--primary">Verify & continue</button>
+      <button type="button" id="consumer-resend" class="auth-link-btn mt-2">Resend OTP</button>
+    </section>
+  `;
 }
 
 export function renderLoginContent(icons, audience) {
@@ -123,7 +127,7 @@ export function renderLoginContent(icons, audience) {
 }
 
 export function buildOnboardingUi(icons, audience) {
-  const roleKeys = getAvailableRoles(audience === 'partner' ? 'partner' : 'consumer');
+  const roleKeys = getAvailableRoles('consumer');
   const roleCardsHtml = renderRoleCards(roleKeys, ONBOARDING_ROLE_CONFIG, icons);
 
   return {

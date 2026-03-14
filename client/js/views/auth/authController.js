@@ -9,7 +9,119 @@ import {
   getAuthScreenConfig,
   buildOnboardingUi,
   renderLoginContent,
+  getConsumerPhoneOtpContent,
 } from './authTemplates.js';
+
+function normalisePhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 10) return digits;
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2);
+  return digits.slice(0, 10);
+}
+
+function bindConsumerPhoneOtpFlow(container) {
+  const phoneStep = container.querySelector('#consumer-phone-step');
+  const otpStep = container.querySelector('#consumer-otp-step');
+  const phoneInput = container.querySelector('#consumer-phone');
+  const sendBtn = container.querySelector('#consumer-send-otp');
+  const verifyBtn = container.querySelector('#consumer-verify');
+  const resendBtn = container.querySelector('#consumer-resend');
+  const backBtn = container.querySelector('.back-to-phone');
+  const errEl = container.querySelector('#consumer-phone-err');
+  const otpBoxes = container.querySelectorAll('.consumer-otp-box');
+
+  let phone = '';
+
+  if (phoneInput) {
+    phoneInput.addEventListener('input', (e) => {
+      e.target.value = e.target.value.replace(/\D/g, '').slice(0, 10);
+    });
+  }
+
+  backBtn?.addEventListener('click', () => {
+    otpStep?.classList.add('hidden');
+    phoneStep?.classList.remove('hidden');
+  });
+
+  sendBtn?.addEventListener('click', async () => {
+    const raw = phoneInput?.value?.trim() || '';
+    phone = normalisePhone(raw);
+    if (phone.length < 10) {
+      if (errEl) { errEl.textContent = 'Enter a valid 10-digit mobile number'; errEl.classList.remove('hidden'); }
+      return;
+    }
+    if (errEl) errEl.classList.add('hidden');
+    sendBtn.disabled = true;
+    sendBtn.textContent = 'Sending…';
+    try {
+      await api.post('/auth/send-otp', { phone });
+      phoneStep?.classList.add('hidden');
+      otpStep?.classList.remove('hidden');
+      otpBoxes.forEach((b) => { b.value = ''; });
+      otpBoxes[0]?.focus();
+    } catch (e) {
+      showToast(e?.message || 'Failed to send OTP', 'error');
+    } finally {
+      sendBtn.disabled = false;
+      sendBtn.textContent = 'Send OTP';
+    }
+  });
+
+  const doVerify = async () => {
+    const otp = Array.from(otpBoxes).map((b) => b.value).join('');
+    if (otp.length !== 6) {
+      showToast('Enter 6-digit OTP', 'error');
+      return;
+    }
+    verifyBtn.disabled = true;
+    verifyBtn.textContent = 'Verifying…';
+    try {
+      const res = await api.post('/auth/login-otp', { phone, otp });
+      const data = res?.data ?? res;
+      if (!data?.token || !data?.user) throw new Error('Invalid response');
+      if (data.user.role !== 'consumer') throw new Error('Use the partner portal for this account.');
+      api.setToken(data.token);
+      api.setStoredUser(data.user);
+      window.dispatchEvent(new CustomEvent('kb-auth-changed'));
+      navigateTo('#/browse');
+    } catch (e) {
+      showToast(e?.message || 'Invalid or expired code. Try again.', 'error');
+      otpBoxes.forEach((b) => { b.value = ''; });
+      otpBoxes[0]?.focus();
+    } finally {
+      verifyBtn.disabled = false;
+      verifyBtn.textContent = 'Verify & continue';
+    }
+  };
+
+  otpBoxes.forEach((box, i) => {
+    box.addEventListener('input', (e) => {
+      const v = e.target.value.replace(/\D/g, '').slice(-1);
+      e.target.value = v;
+      if (v && otpBoxes[i + 1]) otpBoxes[i + 1].focus();
+      if (Array.from(otpBoxes).every((b) => b.value)) doVerify();
+    });
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && !e.target.value && otpBoxes[i - 1]) otpBoxes[i - 1].focus();
+    });
+  });
+
+  verifyBtn?.addEventListener('click', doVerify);
+  resendBtn?.addEventListener('click', async () => {
+    if (!phone) return;
+    resendBtn.disabled = true;
+    try {
+      await api.post('/auth/send-otp', { phone });
+      showToast('OTP resent');
+      otpBoxes.forEach((b) => { b.value = ''; });
+      otpBoxes[0]?.focus();
+    } catch (e) {
+      showToast(e?.message || 'Resend failed', 'error');
+    } finally {
+      resendBtn.disabled = false;
+    }
+  });
+}
 
 function switchAuthStep(container, stepId) {
   const steps = ['step-identity', 'step-auth', 'step-onboarding', 'step-register-fields', 'otp-section', 'success-section'];
@@ -35,6 +147,18 @@ function wireOtpInputs(inputs) {
 export function renderAuthPage(container, ctx) {
   const path = ctx?.path || '/login-consumer';
   const screen = getAuthScreenConfig(path);
+
+  // Consumer: number + OTP only (no email, no password, no separate register)
+  if (path === '/login-consumer' || path === '/register-consumer') {
+    container.innerHTML = renderAuthLayout({
+      sideTone: 'consumer',
+      heading: 'Sign in',
+      subtitle: 'Enter your mobile number to continue. We’ll send a one-time code.',
+      content: getConsumerPhoneOtpContent(icons),
+      footerCta: '',
+    });
+    return bindConsumerPhoneOtpFlow(container);
+  }
 
   if (screen.mode === 'login') {
     container.innerHTML = renderAuthLayout({

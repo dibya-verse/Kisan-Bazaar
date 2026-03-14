@@ -59,11 +59,16 @@ export async function initFarmerDashboardController(container) {
 
   container.innerHTML = getFarmerDashboardLayout();
 
-  container.querySelector('#user-initial').textContent = (user.firstName || 'F')[0].toUpperCase();
-  container.querySelector('#user-name').textContent = (user.firstName || '') + ' ' + (user.lastName || '');
-  container.querySelector('#greeting').textContent = 'Hello, ' + (user.firstName || 'Farmer');
-  container.querySelector('#greeting-date').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  container.querySelector('#dashboard-content').classList.remove('hidden');
+  const initialEl = container.querySelector('#user-initial');
+  const nameEl = container.querySelector('#user-name');
+  const greetingEl = container.querySelector('#greeting');
+  const dateEl = container.querySelector('#greeting-date');
+  const contentEl = container.querySelector('#dashboard-content');
+  if (initialEl) initialEl.textContent = (user.firstName || 'F')[0].toUpperCase();
+  if (nameEl) nameEl.textContent = [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || 'Farmer';
+  if (greetingEl) greetingEl.textContent = 'Hello, ' + (user.firstName || 'Farmer');
+  if (dateEl) dateEl.textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  if (contentEl) contentEl.classList.remove('hidden');
 
   const dataRes = await runSafe(() => Promise.all([
     api.orders.list({ limit: 50 }),
@@ -326,21 +331,23 @@ function renderOrdersTable(container, orders, tbodyId) {
 
     tr.innerHTML = `
       <td class="py-4 px-6 font-bold text-gray-900 text-sm whitespace-nowrap">#${o.id.slice(-6).toUpperCase()}</td>
-      <td class="py-4 px-6 text-sm text-gray-600 font-medium whitespace-nowrap">${o.user?.firstName || 'Guest'}</td>
+      <td class="py-4 px-6 text-sm text-gray-600 font-medium whitespace-nowrap">${(o.client || o.user)?.firstName || 'Guest'}</td>
       <td class="py-4 px-6 text-sm font-black text-gray-900 whitespace-nowrap">₹${o.total}</td>
       <td class="py-4 px-6 whitespace-nowrap">${statusBadge}</td>
       <td class="py-4 px-6 text-right">
-        <div class="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity translate-x-2 group-hover:translate-x-0 duration-300">
-          <button type="button" class="p-2 bg-white border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-100 hover:text-gray-900 shadow-sm transition-all view-btn" title="View Details">${icons.eye || '👁'}</button>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="p-2 bg-white border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-100 hover:text-gray-900 shadow-sm transition-all view-btn" title="View Details"><span class="inline-flex [&_svg]:w-5 [&_svg]:h-5">${icons.eye}</span></button>
           ${o.status === 'pending' ? `<button type="button" class="p-2 bg-white border border-green-200 text-green-600 rounded-xl hover:bg-green-600 hover:text-white shadow-sm transition-all accept-btn" title="Accept">${icons.check}</button>` : ''}
-          ${o.status === 'accepted' ? `<button type="button" class="p-2 bg-white border border-indigo-200 text-indigo-600 rounded-xl hover:bg-indigo-600 hover:text-white shadow-sm transition-all dispatch-btn" title="Dispatch">${icons.box}</button>` : ''}
-          ${['accepted', 'dispatched', 'delivered'].includes(o.status) ? `<button type="button" class="p-2 bg-white border border-gray-200 text-gray-600 rounded-xl hover:bg-gray-900 hover:text-white shadow-sm transition-all invoice-btn" title="Invoice">${icons.document || '📄'}</button>` : ''}        </div>
+          ${o.status === 'accepted' && o.orderType === 'pickup' ? `<button type="button" class="p-2 bg-white border border-green-200 text-green-600 rounded-xl hover:bg-green-600 hover:text-white shadow-sm transition-all deliver-btn" title="Mark delivered">${icons.check}</button>` : ''}
+          ${o.status === 'accepted' && o.orderType !== 'pickup' ? `<button type="button" class="p-2 bg-white border border-indigo-200 text-indigo-600 rounded-xl hover:bg-indigo-600 hover:text-white shadow-sm transition-all dispatch-btn" title="Dispatch">${icons.box}</button>` : ''}
+          ${['accepted', 'dispatched', 'delivered'].includes(o.status) ? `<button type="button" class="p-2 bg-white border border-gray-200 text-gray-600 rounded-xl hover:bg-gray-900 hover:text-white shadow-sm transition-all invoice-btn" title="Invoice"><span class="inline-flex [&_svg]:w-5 [&_svg]:h-5">${icons.document}</span></button>` : ''}        </div>
       </td>
     `;    
     tr.querySelector('.view-btn').addEventListener('click', () => showFarmerOrderDetail(o.id));
     tr.querySelector('.invoice-btn')?.addEventListener('click', () => api.orders.downloadInvoice(o.id));
     tr.querySelector('.accept-btn')?.addEventListener('click', () => updateStatus(container, o.id, 'accepted'));
     tr.querySelector('.dispatch-btn')?.addEventListener('click', () => updateStatus(container, o.id, 'dispatched'));
+    tr.querySelector('.deliver-btn')?.addEventListener('click', () => updateStatus(container, o.id, 'delivered'));
     tbody.appendChild(tr);
   });
 }
@@ -349,11 +356,13 @@ function showFarmerOrderDetail(orderId) {
   const overlay = document.createElement('div');
   overlay.className = 'fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-[300] flex items-center justify-center p-6 fade-in';
   overlay.innerHTML = `
-    <div class="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-hidden shadow-2xl slide-up relative border border-gray-100">
+    <div class="bg-white rounded-3xl w-full max-w-3xl max-h-[90vh] min-h-0 flex flex-col shadow-2xl slide-up relative border border-gray-100">
       <button class="absolute top-6 right-6 z-20 p-2 text-gray-400 bg-gray-50 rounded-xl hover:bg-gray-100 hover:text-gray-900 transition-colors close-modal">${icons.x}</button>
-      <div class="p-8 md:p-10 pb-12 overflow-y-auto max-h-[90vh]">
-        <h2 class="text-2xl font-black text-gray-900 tracking-tight mb-2">Order Summary</h2>
-        <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-8 border-b border-gray-100 pb-6">Logistics & Fulfillment</p>
+      <div class="p-8 md:p-10 pb-12 overflow-y-auto flex-1 min-h-0">
+        <div class="pr-10">
+          <h2 class="text-2xl font-black text-gray-900 tracking-tight mb-2">Order Summary</h2>
+          <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-8 border-b border-gray-100 pb-6">Logistics & Fulfillment</p>
+        </div>
         <div id="order-detail-content" class="space-y-8">
            <div class="animate-pulse py-12 flex flex-col items-center justify-center gap-4">
                <div class="w-10 h-10 border-4 border-gray-100 border-t-green-500 rounded-full animate-spin"></div>
@@ -366,13 +375,19 @@ function showFarmerOrderDetail(orderId) {
   document.body.appendChild(overlay);
   overlay.querySelector('.close-modal')?.addEventListener('click', () => overlay.remove());
 
-  api.orders.get(orderId).then(({ data: order }) => {
+  api.orders.get(orderId).then((res) => {
+    const order = res?.data ?? res;
+    if (!order || !order.id) {
+      showToast('Failed to load order details', 'error');
+      overlay.remove();
+      return;
+    }
     const content = overlay.querySelector('#order-detail-content');
     content.innerHTML = getFarmerOrderDetailTemplate(order);
     const invBtn = content.querySelector('.download-invoice-btn');
     if (invBtn) invBtn.addEventListener('click', () => api.orders.downloadInvoice(order.id));
-  }).catch(() => {
-    showToast('Failed to load order details', 'error');
+  }).catch((err) => {
+    showToast(err?.message || 'Failed to load order details', 'error');
     overlay.remove();
   });
 }
@@ -432,7 +447,7 @@ function renderProductsList(container, products) {
       <td class="py-4 px-6 text-sm font-black ${stockClass}">${p.stock}</td>
       <td class="py-4 px-6 whitespace-nowrap">${statusBadge}</td>
       <td class="py-4 px-6 text-right">
-        <div class="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity translate-x-2 group-hover:translate-x-0 duration-300">
+        <div class="flex justify-end gap-2">
           ${!isOut ? `<button class="p-2 bg-white border border-amber-200 text-amber-600 rounded-xl hover:bg-amber-500 hover:text-white shadow-sm transition-all out-stock-btn" title="Mark Out of Stock">${icons.x || 'X'}</button>` : ''}
           <button class="p-2 bg-white border border-gray-200 text-gray-600 rounded-xl hover:bg-green-600 hover:border-green-600 hover:text-white shadow-sm transition-all edit-btn" title="Edit Product">${icons.pencil}</button>
           <button class="p-2 bg-white border border-red-200 text-red-500 rounded-xl hover:bg-red-500 hover:text-white shadow-sm transition-all delete-btn" title="Delete Product">${icons.trash}</button>
@@ -482,62 +497,111 @@ async function deleteProduct(container, id) {
 function showProductDialog(container, product = null) {
   const overlay = document.createElement('div');
   overlay.className = 'fixed inset-0 z-[200] flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-sm fade-in';
-  const imgUrl = product?.imageUrl || '';
-  
-  overlay.innerHTML = getProductDialogTemplate(product, imgUrl);
+
+  const initialImages = (() => {
+    if (product?.imageUrls) {
+      try { return JSON.parse(product.imageUrls); } catch (_) { return []; }
+    }
+    return product?.imageUrl ? [product.imageUrl] : [];
+  })().filter(Boolean);
+
+  overlay.innerHTML = getProductDialogTemplate(product);
 
   document.body.appendChild(overlay);
 
+  const imagesContainer = overlay.querySelector('#product-images-container');
+  const addImageBtn = overlay.querySelector('#add-product-image-btn');
   const fileInput = overlay.querySelector('#img-file-input');
-  const urlInput = overlay.querySelector('#img-url-input');
-  const preview = overlay.querySelector('#img-preview-container');
-  const removeBtn = overlay.querySelector('#img-remove-btn');
+  const uploadBtn = overlay.querySelector('#img-upload-btn');
 
-  function updateRemoveButtonVisibility() {
-    const hasImage = urlInput.value.trim() !== '' || preview.querySelector('img');
-    removeBtn.classList.toggle('hidden', !hasImage);
+  function addImageRow(url = '') {
+    const row = document.createElement('div');
+    row.className = 'product-image-row flex items-center gap-3 p-3 border border-gray-200 rounded-xl bg-gray-50/50';
+    row.innerHTML = `
+      <div class="img-preview w-16 h-16 rounded-lg border border-gray-200 bg-white flex items-center justify-center overflow-hidden flex-shrink-0">
+        ${url ? `<img src="${getImageSrc(url)}" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='<span class=text-gray-300 text-2xl>${icons.camera || ''}</span>'"/>` : `<span class="text-gray-300 text-2xl">${icons.camera || ''}</span>`}
+      </div>
+      <input type="hidden" class="product-image-url" value="${url || ''}"/>
+      <span class="flex-1 text-xs font-bold text-gray-500">${url ? 'Uploaded' : 'Upload to add image'}</span>
+      <button type="button" class="remove-image py-2 px-3 text-red-600 text-xs font-black hover:bg-red-50 rounded-lg flex-shrink-0">Remove</button>
+    `;
+    row.querySelector('.remove-image').addEventListener('click', () => row.remove());
+    imagesContainer.appendChild(row);
   }
+  function setImageRowUrl(row, url) {
+    const input = row.querySelector('.product-image-url');
+    const prev = row.querySelector('.img-preview');
+    if (input) input.value = url || '';
+    if (prev) prev.innerHTML = url ? `<img src="${getImageSrc(url)}" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='<span class=text-gray-300 text-2xl>${icons.camera || ''}</span>'"/>` : `<span class="text-gray-300 text-2xl">${icons.camera || ''}</span>`;
+    const label = row.querySelector('.flex-1.text-xs');
+    if (label) label.textContent = url ? 'Uploaded' : 'Upload to add image';
+  }
+  initialImages.forEach((url) => addImageRow(url));
+  if (initialImages.length === 0) addImageRow('');
+  addImageBtn?.addEventListener('click', () => addImageRow(''));
 
-  overlay.querySelector('#img-upload-btn').addEventListener('click', () => fileInput.click());
-
-  removeBtn.addEventListener('click', () => {
-    urlInput.value = '';
-    fileInput.value = '';
-    preview.innerHTML = `<span class="text-gray-300">${icons.camera || '📷'}</span>`;
-    removeBtn.classList.add('hidden');
-  });
-
-  urlInput.addEventListener('input', updateRemoveButtonVisibility);
-
-  fileInput.addEventListener('change', async (e) => {
-    const file = e.target.files[0];
+  uploadBtn?.addEventListener('click', () => fileInput?.click());
+  fileInput?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
     if (!file) return;
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) { showToast('Invalid format (JPG/PNG/WEBP)', 'error'); return; }
     if (file.size > MAX_IMAGE_SIZE) { showToast('Image too large (>5MB)', 'error'); return; }
-
-    const submitBtn = overlay.querySelector('#submit-prod-btn');
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Uploading...';
-    preview.innerHTML = `<div class="w-6 h-6 border-2 border-gray-200 border-t-green-600 rounded-full animate-spin"></div>`;
-
+    uploadBtn.disabled = true;
     try {
       const blob = await cropImageToSquare(file);
-      const croppedFile = new File([blob], 'image.jpg', { type: 'image/jpeg' });
-      const res = await api.upload.image(croppedFile);
+      const res = await api.upload.image(new File([blob], 'image.jpg', { type: 'image/jpeg' }));
       const newUrl = res?.data?.url ?? res?.url;
-      urlInput.value = newUrl;
-      preview.innerHTML = `<img src="${getImageSrc(newUrl)}" class="w-full h-full object-cover"/>`;
-      removeBtn.classList.remove('hidden');
+      if (newUrl) addImageRow(newUrl);
       showToast('Image uploaded');
     } catch (err) {
       showToast(err?.message || 'Upload failed', 'error');
-      preview.innerHTML = `<span class="text-gray-300">${icons.camera || '📷'}</span>`;
     } finally {
-      submitBtn.disabled = false;
-      submitBtn.textContent = product ? 'Update Listing' : 'Publish Product';
+      uploadBtn.disabled = false;
+      e.target.value = '';
     }
-    e.target.value = '';
   });
+
+  const variantsContainer = overlay.querySelector('#variants-container');
+  const addVariantBtn = overlay.querySelector('#add-variant-btn');
+  function toFixed2(val) {
+    const n = Number(val);
+    return Number.isFinite(n) ? n.toFixed(2) : '';
+  }
+  function addVariantRow(v = {}) {
+    const block = document.createElement('div');
+    block.className = 'variant-row grid grid-cols-2 md:grid-cols-4 gap-5 p-4 rounded-xl border border-gray-200 bg-gray-50/50 relative';
+    block.innerHTML = `
+      <div>
+        <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 ml-1">Price (₹)</label>
+        <div class="relative">
+          <span class="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-gray-400 text-sm">₹</span>
+          <input type="number" class="variant-price w-full bg-gray-50 border border-gray-200 rounded-xl py-3 pl-8 px-4 text-sm font-bold text-gray-900 outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all shadow-sm" step="0.01" min="0" value="${v.price != null ? toFixed2(v.price) : ''}" placeholder="0.00"/>
+        </div>
+      </div>
+      <div>
+        <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 ml-1">MRP (₹)</label>
+        <div class="relative">
+          <span class="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-gray-400 text-sm">₹</span>
+          <input type="number" class="variant-mrp w-full bg-gray-50 border border-gray-200 rounded-xl py-3 pl-8 px-4 text-sm font-bold text-gray-900 outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all shadow-sm" step="0.01" min="0" value="${v.mrp != null ? toFixed2(v.mrp) : ''}" placeholder="Optional"/>
+        </div>
+      </div>
+      <div>
+        <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 ml-1">Unit</label>
+        <input type="text" class="variant-unit w-full bg-gray-50 border border-gray-200 rounded-xl py-3 px-4 text-sm font-bold text-gray-900 outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all shadow-sm" value="${v.unit || ''}" placeholder="kg, 500g"/>
+      </div>
+      <div>
+        <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 ml-1">Stock</label>
+        <input type="number" class="variant-stock w-full bg-gray-50 border border-gray-200 rounded-xl py-3 px-4 text-sm font-bold text-gray-900 outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all shadow-sm" min="0" value="${v.stock ?? ''}" placeholder="0"/>
+      </div>
+      <div class="col-span-2 md:col-span-4 flex items-end justify-end">
+        <button type="button" class="remove-variant text-red-600 text-xs font-black hover:bg-red-50 rounded-lg px-3 py-2 border border-red-100">Remove</button>
+      </div>
+    `;
+    block.querySelector('.remove-variant').addEventListener('click', () => block.remove());
+    variantsContainer.appendChild(block);
+  }
+  (product?.variants || []).slice(1).forEach(v => addVariantRow({ unit: v.unit, price: v.price, mrp: v.mrp, stock: v.stock }));
+  addVariantBtn?.addEventListener('click', () => addVariantRow());
 
   api.categories.list().then(res => {
     const sel = overlay.querySelector('#cat-select');
@@ -561,10 +625,28 @@ function showProductDialog(container, product = null) {
 
     const fd = new FormData(e.target);
     const body = Object.fromEntries(fd);
-    body.price = parseFloat(body.price);
-    body.stock = parseInt(body.stock);
+    const round2 = (x) => (x != null && x !== '' ? parseFloat(Number(x).toFixed(2)) : null);
+    body.price = round2(body.price) ?? 0;
+    body.stock = Math.max(0, parseInt(body.stock) || 0);
     body.isActive = body.isActive === 'true';
-    if (body.imageUrl === '') body.imageUrl = null;
+    body.isReturnable = body.isReturnable !== 'false';
+    body.mrp = round2(body.mrp);
+    const imageUrls = Array.from(overlay.querySelectorAll('.product-image-url'))
+      .map((inp) => inp.value?.trim())
+      .filter(Boolean);
+    body.imageUrls = imageUrls;
+    body.imageUrl = imageUrls[0] || null;
+
+    const variantRows = overlay.querySelectorAll('.variant-row');
+    const extraVariants = Array.from(variantRows)
+      .map((row) => ({
+        unit: row.querySelector('.variant-unit')?.value?.trim() || '',
+        price: round2(row.querySelector('.variant-price')?.value) ?? 0,
+        mrp: (() => { const v = row.querySelector('.variant-mrp')?.value; return v !== '' && v != null ? round2(v) : null; })(),
+        stock: Math.max(0, parseInt(row.querySelector('.variant-stock')?.value) || 0),
+      }))
+      .filter((v) => v.unit && v.price > 0);
+    body.variants = extraVariants;
 
     try {
       if (product) await api.products.update(product.id, body);

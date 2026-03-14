@@ -8,29 +8,13 @@ import { openLoginOtpModal } from '../views/cart/loginOtpModal.js';
 
 export function renderNav(container, options = {}) {
   const currentPath = options.path || '';
-  const isPartnerAuthPage = currentPath === '/login-partner' || currentPath === '/register-partner';
   const isLoggedIn = api.isLoggedIn();
   const user = api.getStoredUser();
   const showCart = !isLoggedIn || user?.role === 'consumer';
   const role = user?.role;
   const isOpsDashboard = currentPath.startsWith('/farmer') || currentPath.startsWith('/delivery');
 
-  if (isPartnerAuthPage) {
-    container.innerHTML = `
-      <nav class="kb-topbar">
-        <div class="kb-topbar-inner" style="grid-template-columns:auto auto;justify-content:space-between;">
-          <a href="#/" class="kb-brand">Kisan<span class="kb-brand-accent">Bazaar</span></a>
-          <button id="partner-login-back" class="kb-account-btn" type="button">Back To Store</button>
-        </div>
-      </nav>
-    `;
-    container.querySelector('#partner-login-back')?.addEventListener('click', () => {
-      navigateTo('#/browse');
-    });
-    return;
-  }
-
-  // Client app: consumer only; partners use admin app
+  // Client app: consumer only; partners use the admin app on a different port
   const accountLinks = !isLoggedIn ? '' : (
     role === 'consumer'
       ? `
@@ -63,7 +47,6 @@ export function renderNav(container, options = {}) {
               </div>
             ` : `
               <button id="nav-login-btn" class="kb-login-link" type="button">Login</button>
-              <a class="kb-login-link" href="#/register-consumer">Signup</a>
             `}
           </div>
         </div>
@@ -74,7 +57,7 @@ export function renderNav(container, options = {}) {
       api.logout();
       navigateTo('#/login');
     });
-    container.querySelector('#nav-login-btn')?.addEventListener('click', () => navigateTo('#/login'));
+    container.querySelector('#nav-login-btn')?.addEventListener('click', () => navigateTo('#/login-consumer'));
     return;
   }
 
@@ -184,13 +167,13 @@ export function renderNav(container, options = {}) {
     if (!isLoggedIn) {
       const summary = getGuestCartSummary();
       if (countEl) countEl.textContent = `${summary.count} Item${summary.count !== 1 ? 's' : ''}`;
-      if (priceEl) priceEl.textContent = `₹${summary.total}`;
+      if (priceEl) priceEl.textContent = `₹${Number(summary.total).toFixed(2)}`;
     } else {
       api.cart.get().then(({ data }) => {
         const n = data?.items?.reduce((s, i) => s + i.quantity, 0) || 0;
         const p = data?.billDetails?.itemTotal || data?.totalAmount || 0;
         if (countEl) countEl.textContent = `${n} Item${n !== 1 ? 's' : ''}`;
-        if (priceEl) priceEl.textContent = `₹${p}`;
+        if (priceEl) priceEl.textContent = `₹${Number(p).toFixed(2)}`;
       }).catch(() => {});
     }
   }

@@ -97,7 +97,7 @@ export function getOrderCardTemplate(order) {
     <div class="mb-6">
       <h4 class="text-sm font-black text-gray-900 leading-tight line-clamp-1">${itemsLabel}</h4>
       <div class="flex items-center gap-3 mt-3">
-        <span class="text-xs font-black text-gray-900">₹${order.total}</span>
+        <span class="text-xs font-black text-gray-900">₹${Number(order.total).toFixed(2)}</span>
         <span class="w-1 h-1 rounded-full bg-gray-200"></span>
         <span class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">${order.items.length} ${order.items.length === 1 ? 'Item' : 'Items'}</span>
         ${order.orderType && order.orderType !== 'delivery' ? `<span class="w-1 h-1 rounded-full bg-gray-200"></span><span class="text-[10px] font-bold text-blue-400 uppercase tracking-widest">${order.orderType}</span>` : ''}
@@ -114,10 +114,10 @@ export function getOrderCardTemplate(order) {
 
 export function getOrderDetailModalLayout() {
   return `
-    <div class="bg-white rounded-[2.5rem] max-w-lg w-full max-h-[90vh] overflow-hidden shadow-2xl slide-up relative">
+    <div class="bg-white rounded-[2.5rem] w-full max-w-2xl sm:max-w-3xl max-h-[90vh] min-h-0 flex flex-col shadow-2xl slide-up relative">
       <button class="absolute top-6 right-6 z-20 p-2 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors close-modal">${icons.x}</button>
-      <div class="p-8 pb-12 overflow-y-auto max-h-[90vh]">
-        <div class="flex justify-between items-center mb-10">
+      <div class="p-6 sm:p-8 pb-12 overflow-y-auto flex-1 min-h-0">
+        <div class="flex justify-between items-center mb-10 pr-12">
           <h2 class="text-2xl font-black text-gray-900 tracking-tight">Order Detail</h2>
         </div>
         <div id="order-detail-loading" class="py-20 text-center animate-pulse">
@@ -174,8 +174,8 @@ export function getOrderDetailContentTemplate(order, itemsHtml, timelineHtml) {
       <div class="divide-y divide-gray-50">${itemsHtml}</div>
     </div>
 
-    <!-- Delivery Partner Info -->
-    ${dp ? `
+    <!-- Delivery Partner Info (delivery only) -->
+    ${dp && order.orderType !== 'pickup' ? `
     <div class="bg-blue-50 rounded-2xl p-4 flex items-center gap-4">
       <div class="w-10 h-10 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-lg">🚴</div>
       <div class="flex-1">
@@ -187,8 +187,8 @@ export function getOrderDetailContentTemplate(order, itemsHtml, timelineHtml) {
     </div>
     ` : ''}
 
-    <!-- Delivery OTP card (dispatched or out_for_delivery) -->
-    ${showOtp ? `
+    <!-- Delivery OTP card (delivery only) -->
+    ${showOtp && order.orderType !== 'pickup' ? `
     <div class="bg-green-600 rounded-[1.5rem] p-6 text-white text-center shadow-lg shadow-green-600/20">
       <p class="text-[10px] font-black uppercase tracking-[0.2em] mb-2 opacity-80">Delivery Verification OTP</p>
       <p class="text-4xl font-black tracking-[0.5em] ml-4">${order.otp}</p>
@@ -207,8 +207,8 @@ export function getOrderDetailContentTemplate(order, itemsHtml, timelineHtml) {
     </div>
     ` : ''}
 
-    <!-- Delivery address -->
-    ${order.shippingAddress ? `
+    <!-- Delivery address (delivery only) -->
+    ${order.shippingAddress && order.orderType !== 'pickup' ? `
     <div class="bg-gray-50 rounded-2xl p-4">
       <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Delivery Address</p>
       <p class="font-black text-gray-900 text-sm">${order.shippingAddress.fullName}</p>
@@ -216,19 +216,25 @@ export function getOrderDetailContentTemplate(order, itemsHtml, timelineHtml) {
     </div>
     ` : ''}
 
+    <!-- Payment method -->
+    <div class="bg-gray-50 rounded-2xl p-4">
+      <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Payment</p>
+      <p class="font-bold text-gray-900 text-sm">${order.paymentMethod ? (order.paymentMethod.type === 'upi' ? `UPI · ${order.paymentMethod.upiId || 'Saved'}` : `Card ·••• ${order.paymentMethod.last4 || '****'}`) : 'Cash on Delivery'}</p>
+    </div>
+
     <!-- Bill -->
     <div class="bg-gray-50 rounded-[1.5rem] p-6 space-y-3">
       <h3 class="text-xs font-black text-gray-300 uppercase tracking-widest mb-2">Bill Summary</h3>
       <div class="flex justify-between text-xs font-bold">
         <span class="text-gray-400">Items Total</span>
-        <span class="text-gray-900">₹${(order.items || []).reduce((s, i) => s + i.price * i.quantity, 0)}</span>
+        <span class="text-gray-900">₹${(order.items || []).reduce((s, i) => s + i.price * i.quantity, 0).toFixed(2)}</span>
       </div>
-      ${(order.handlingCharge > 0) ? `<div class="flex justify-between text-xs font-bold"><span class="text-gray-400">Handling</span><span class="text-gray-900">₹${order.handlingCharge}</span></div>` : ''}
-      ${(order.deliveryCharge > 0) ? `<div class="flex justify-between text-xs font-bold"><span class="text-gray-400">Delivery</span><span class="text-gray-900">₹${order.deliveryCharge}</span></div>` : ''}
-      ${(order.discountAmount > 0) ? `<div class="flex justify-between text-xs font-bold"><span class="text-green-600">Coupon Discount</span><span class="text-green-600">-₹${order.discountAmount}</span></div>` : ''}
+      ${(order.handlingCharge > 0) ? `<div class="flex justify-between text-xs font-bold"><span class="text-gray-400">Handling</span><span class="text-gray-900">₹${Number(order.handlingCharge).toFixed(2)}</span></div>` : ''}
+      ${(order.deliveryCharge > 0) ? `<div class="flex justify-between text-xs font-bold"><span class="text-gray-400">Delivery</span><span class="text-gray-900">₹${Number(order.deliveryCharge).toFixed(2)}</span></div>` : ''}
+      ${(order.discountAmount > 0) ? `<div class="flex justify-between text-xs font-bold"><span class="text-green-600">Coupon Discount</span><span class="text-green-600">-₹${Number(order.discountAmount).toFixed(2)}</span></div>` : ''}
       <div class="flex justify-between items-end pt-3 border-t border-gray-100">
         <span class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Total Paid</span>
-        <span class="text-2xl font-black text-green-600">₹${order.total}</span>
+        <span class="text-2xl font-black text-green-600">₹${Number(order.total).toFixed(2)}</span>
       </div>
     </div>
 

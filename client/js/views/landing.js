@@ -1,5 +1,8 @@
 import { navigateTo } from '../router.js';
+import { AppConfig } from '../config.js';
 import { icons } from '../utils/icons.js';
+
+const ADMIN_APP_URL = AppConfig.ADMIN_APP_URL || 'http://localhost:8081';
 
 export function renderLanding(container, ctx) {
   container.innerHTML = `
@@ -57,7 +60,7 @@ export function renderLanding(container, ctx) {
         <p>Skip supermarkets. Support local farmers. Get fresh, stay healthy.</p>
         <div class="landing-cta-actions">
           <button type="button" class="landing-btn landing-btn-primary" data-nav="#/browse">Shop Now</button>
-          <button type="button" class="landing-btn landing-btn-secondary" data-nav="#/register-partner?role=farmer">Register as Farmer</button>
+          <a href="${ADMIN_APP_URL}#/register-partner" target="_blank" rel="noopener" class="landing-btn landing-btn-secondary">Register as Farmer</a>
         </div>
       </section>
 

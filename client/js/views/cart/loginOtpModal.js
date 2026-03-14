@@ -46,7 +46,6 @@ export function openLoginOtpModal(options = {}) {
   const {
     title = 'Login To Continue',
     subtitle = 'Enter your mobile number and verify OTP to continue.',
-    showPartnerPathLink = false,
   } = options;
 
   return new Promise((resolve, reject) => {
@@ -75,11 +74,6 @@ export function openLoginOtpModal(options = {}) {
           <button type="button" class="kb-login-resend">Resend OTP</button>
         </div>
 
-        ${showPartnerPathLink ? `
-          <div class="kb-login-partner-row">
-            <button type="button" class="kb-login-partner-link">Farmer / Delivery / Admin Login</button>
-          </div>
-        ` : ''}
       </div>
     `;
 
@@ -123,12 +117,6 @@ export function openLoginOtpModal(options = {}) {
     }
 
     closeBtn?.addEventListener('click', close);
-    overlay.querySelector('.kb-login-partner-link')?.addEventListener('click', () => {
-      overlay.remove();
-      document.body.style.overflow = '';
-      navigateTo('#/login-partner');
-      reject(new Error('LOGIN_CANCELLED'));
-    });
     overlay.addEventListener('click', (e) => {
       if (e.target === overlay) close();
     });
@@ -191,7 +179,7 @@ export function openLoginOtpModal(options = {}) {
         const res = await api.post('/auth/login-otp', { phone: identifier, otp });
         const data = res?.data ?? res;
         if (!data?.token || !data?.user) throw new Error('Invalid login response');
-        if (data.user.role !== 'consumer') throw new Error('Only consumer accounts can place orders here. Use the partner login.');
+        if (data.user.role !== 'consumer') throw new Error('Only consumer accounts can place orders here. Farmers and partners sign in at the admin portal.');
         if (typeof console !== 'undefined' && console.log) console.log('[OTP] Verified successfully', { userId: data.user?.id });
         api.setToken(data.token);
         api.setStoredUser(data.user);

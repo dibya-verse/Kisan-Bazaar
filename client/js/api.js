@@ -50,12 +50,17 @@ async function request(method, path, body = null) {
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(API_BASE + path, opts);
-  const data = await res.json().catch(() => ({}));
+  let data = {};
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    data = await res.json().catch(() => ({}));
+  }
   if (!res.ok) {
-    const err = new Error(data.error?.message || res.statusText);
+    const message = data?.error?.message || res.statusText || 'Request failed';
+    const err = new Error(message);
     err.status = res.status;
-    err.code = data.error?.code;
-    err.details = data.error?.details;
+    err.code = data?.error?.code;
+    err.details = data?.error?.details;
     throw err;
   }
   return data;
@@ -153,6 +158,7 @@ api.cart = {
 
 api.config = {
   getFees: () => api.get(EP.CONFIG?.FEES ?? '/config/fees'),
+  getReturnPolicy: () => api.get(EP.CONFIG?.RETURN_POLICY ?? '/config/return-policy'),
 };
 
 api.coupons = {

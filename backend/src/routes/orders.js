@@ -450,7 +450,8 @@ router.patch('/:id', authMiddleware, asyncHandler(async (req, res) => {
       return validationError(res, `status must be one of: ${ALL_STATUSES.join(', ')}`);
     }
 
-    if (status === 'delivered') {
+    const isPickup = order.orderType === 'pickup';
+    if (status === 'delivered' && !isPickup) {
       return forbidden(res, 'Use POST /:id/verify-otp to mark an order as delivered');
     }
 
@@ -468,7 +469,7 @@ router.patch('/:id', authMiddleware, asyncHandler(async (req, res) => {
 
       const farmerTransitions = {
         pending:    ['accepted', 'cancelled'],
-        accepted:   ['dispatched', 'cancelled'],
+        accepted:   isPickup ? ['delivered', 'cancelled'] : ['dispatched', 'cancelled'],
         dispatched: ['cancelled'],
       };
       const allowed = farmerTransitions[order.status] || [];
@@ -500,9 +501,9 @@ router.patch('/:id', authMiddleware, asyncHandler(async (req, res) => {
     }
 
     if (status === 'dispatched') {
-      // Auto-assign delivery partner if not already assigned
+      // Auto-assign delivery partner if not already assigned (delivery only)
       let hasAssignment = !!order.assignment;
-      if (!hasAssignment) {
+      if (!hasAssignment && !isPickup) {
         const deliveryPartners = await prisma.user.findMany({
           where: { role: 'delivery', isVerified: true },
           select: { id: true },
@@ -528,11 +529,19 @@ router.patch('/:id', authMiddleware, asyncHandler(async (req, res) => {
         }
       }
 
-      // Generate delivery OTP valid for 24 hours
-      const otp = Math.floor(100000 + Math.random() * 900000).toString();
-      data.otp = otp;
-      data.otpExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      // Generate delivery OTP valid for 24 hours (delivery only)
+      if (!isPickup) {
+        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+        data.otp = otp;
+        data.otpExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      }
       data.dispatchDate = new Date();
+    }
+
+    if (status === 'delivered' && isPickup) {
+      data.deliveryDate = new Date();
+      data.otp = null;
+      data.otpExpiresAt = null;
     }
 
     // ── Transaction: cancel → restore stock ──────────────────────────────

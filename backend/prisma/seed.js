@@ -249,11 +249,15 @@ async function main() {
     if (c) categoryIds[slug] = c.id;
   }
 
+  // Dairy and fresh perishables: not returnable; others returnable
+  const isReturnableBySlug = (s) => s !== 'dairy';
+
   // Ensure every category has products. Image paths: /upload/products/{slug}-{index}.jpg
   // (run node backend/scripts/download-seed-images.js to download proper images for each product)
   for (const [slug, products] of Object.entries(PRODUCTS_BY_CATEGORY)) {
     const categoryId = categoryIds[slug];
     if (!categoryId) continue;
+    const isReturnable = isReturnableBySlug(slug);
     const existing = await prisma.product.findMany({ where: { categoryId }, orderBy: { createdAt: 'asc' } });
     if (existing.length === 0) {
       for (let i = 0; i < products.length; i++) {
@@ -270,6 +274,7 @@ async function main() {
             stock: p.stock,
             location: "Nashik",
             imageUrl: `${UPLOAD_PREFIX}/products/${slug}-${i}.jpg`,
+            isReturnable,
           },
         });
       }
@@ -277,7 +282,7 @@ async function main() {
       for (let i = 0; i < existing.length; i++) {
         await prisma.product.update({
           where: { id: existing[i].id },
-          data: { imageUrl: `${UPLOAD_PREFIX}/products/${slug}-${i}.jpg` },
+          data: { imageUrl: `${UPLOAD_PREFIX}/products/${slug}-${i}.jpg`, isReturnable },
         });
       }
       for (let i = existing.length; i < products.length; i++) {
@@ -294,13 +299,14 @@ async function main() {
             stock: p.stock,
             location: "Nashik",
             imageUrl: `${UPLOAD_PREFIX}/products/${slug}-${i}.jpg`,
+            isReturnable,
           },
         });
       }
       if (products.length > existing.length) console.log(`Added ${products.length - existing.length} products to category ${slug}.`);
     }
   }
-  console.log("Seed: all categories have products; image paths use /upload/products/{slug}-{index}.jpg (run download-seed-images.js to fetch images).");
+  console.log("Seed: all categories have products (dairy = non-returnable); image paths use /upload/products/{slug}-{index}.jpg (run download-seed-images.js to fetch images).");
 
   const now = new Date();
   const later = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
@@ -346,7 +352,84 @@ async function main() {
     },
   });
 
-  console.log("Seed completed: farmer-direct catalog (Vegetables, Fruits, Grains & Pulses, Dairy, Organic, Herbs & Spices), 15+ products per category, users, coupons, platform fees config.");
+  await prisma.siteConfig.upsert({
+    where: { key: "returnPolicy" },
+    update: {},
+    create: {
+      key: "returnPolicy",
+      value: JSON.stringify({ returnWindowHours: 48, defaultReturnable: true }),
+    },
+  });
+
+  // Demo data: one consumer (Client), one delivered order, one return request
+  const demoClient = await prisma.client.upsert({
+    where: { phone: "9876543211" },
+    update: {},
+    create: {
+      phone: "9876543211",
+      firstName: "Demo",
+      lastName: "Consumer",
+      location: "Pune",
+      isVerified: true,
+    },
+  });
+
+  const vegCategoryId = categoryIds["vegetables"];
+  const firstProduct = vegCategoryId
+    ? await prisma.product.findFirst({ where: { categoryId: vegCategoryId }, orderBy: { createdAt: "asc" } })
+    : null;
+  if (firstProduct && firstProduct.stock >= 2) {
+    await prisma.address.create({
+      data: {
+        clientId: demoClient.id,
+        label: "Home",
+        fullName: "Demo Consumer",
+        phoneNumber: "9876543211",
+        addressLine: "123 Demo Street",
+        city: "Pune",
+        state: "Maharashtra",
+        pincode: "411001",
+        isDefault: true,
+      },
+    }).catch(() => {});
+
+    const demoOrder = await prisma.order.create({
+      data: {
+        clientId: demoClient.id,
+        status: "delivered",
+        orderType: "pickup",
+        total: firstProduct.price * 2,
+        mrpTotal: (firstProduct.mrp || firstProduct.price) * 2,
+        handlingCharge: 5,
+        deliveryCharge: 0,
+        discountAmount: 0,
+        deliveryDate: new Date(Date.now() - 24 * 60 * 60 * 1000),
+        items: {
+          create: [
+            { productId: firstProduct.id, quantity: 2, price: firstProduct.price },
+          ],
+        },
+      },
+      include: { items: true },
+    });
+    await prisma.product.update({
+      where: { id: firstProduct.id },
+      data: { stock: firstProduct.stock - 2 },
+    });
+    await prisma.returnRequest.create({
+      data: {
+        orderId: demoOrder.id,
+        orderItemId: demoOrder.items[0].id,
+        clientId: demoClient.id,
+        reason: "Demo return request",
+        details: "For demonstration only",
+        status: "requested",
+      },
+    });
+    console.log("Demo data: 1 client, 1 delivered order, 1 return request (order item returnable).");
+  }
+
+  console.log("Seed completed: farmer-direct catalog (Vegetables, Fruits, Grains & Pulses, Dairy, Organic, Herbs & Spices), 15+ products per category, returnable/non-returnable, users, coupons, platform fees, return policy, demo order + return.");
 }
 
 main()

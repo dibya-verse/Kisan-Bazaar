@@ -85,8 +85,8 @@ export async function renderProductDetail(container, ctx) {
                   return `
                     <button type="button" class="variant-option border-2 rounded-xl px-4 py-3 text-left transition-all min-w-[120px]" data-variant-id="${v.id}" data-price="${v.price}" data-mrp="${v.mrp || v.price}" data-unit="${v.unit}">
                       <span class="block font-bold text-gray-900">${v.unit}</span>
-                      <span class="text-green-600 font-black">₹${v.price}</span>
-                      ${(v.mrp || v.price) > v.price ? `<span class="text-gray-400 text-sm line-through ml-1">₹${v.mrp || v.price}</span>` : ''}
+                      <span class="text-green-600 font-black">₹${Number(v.price).toFixed(2)}</span>
+                      ${(v.mrp || v.price) > v.price ? `<span class="text-gray-400 text-sm line-through ml-1">₹${Number(v.mrp || v.price).toFixed(2)}</span>` : ''}
                       ${d > 0 ? `<span class="block text-xs font-bold text-green-600 mt-0.5">${d}% OFF</span>` : ''}
                     </button>
                   `;
@@ -98,8 +98,8 @@ export async function renderProductDetail(container, ctx) {
           <div class="mt-6 p-4 bg-gray-50 rounded-xl">
             <p class="text-xs font-black text-gray-500 uppercase tracking-widest">Price</p>
             <p class="mt-1">
-              <span id="detail-price" class="text-xl font-black text-gray-900">₹${selectedPrice}</span>
-              ${selectedMrp > selectedPrice ? `<span id="detail-mrp" class="text-gray-400 line-through ml-2">₹${selectedMrp}</span>` : ''}
+              <span id="detail-price" class="text-xl font-black text-gray-900">₹${Number(selectedPrice).toFixed(2)}</span>
+              ${selectedMrp > selectedPrice ? `<span id="detail-mrp" class="text-gray-400 line-through ml-2">₹${Number(selectedMrp).toFixed(2)}</span>` : ''}
               ${selectedDiscount > 0 ? `<span id="detail-discount" class="ml-2 text-green-600 font-bold text-sm">${selectedDiscount}% OFF</span>` : ''}
             </p>
             <p id="detail-unit" class="text-xs text-gray-500 mt-0.5">${selectedUnit} (Inclusive of all taxes)</p>
@@ -138,8 +138,8 @@ export async function renderProductDetail(container, ctx) {
       btn.classList.toggle('bg-green-50', isSelected);
       btn.classList.toggle('border-gray-200', !isSelected);
     });
-    if (detailPrice) detailPrice.textContent = `₹${selectedPrice}`;
-    if (detailMrp) detailMrp.textContent = selectedMrp > selectedPrice ? `₹${selectedMrp}` : '';
+    if (detailPrice) detailPrice.textContent = `₹${Number(selectedPrice).toFixed(2)}`;
+    if (detailMrp) detailMrp.textContent = selectedMrp > selectedPrice ? `₹${Number(selectedMrp).toFixed(2)}` : '';
     if (detailDiscount) detailDiscount.textContent = selectedDiscount > 0 ? `${selectedDiscount}% OFF` : '';
     if (detailUnit) detailUnit.textContent = `${selectedUnit} (Inclusive of all taxes)`;
   }

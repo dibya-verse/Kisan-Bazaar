@@ -104,13 +104,14 @@ router.get('/:id', async (req, res, next) => {
 
 router.post('/', authMiddleware, requireRole('farmer', 'admin'), async (req, res, next) => {
   try {
-    const { name, description, categoryId, price, unit, stock, location, imageUrl, variants } = req.body;
+    const { name, description, categoryId, price, unit, stock, location, imageUrl, imageUrls, variants, isReturnable } = req.body;
     if (!name || !categoryId || price == null || !unit) {
       return res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Name, categoryId, price, unit required', details: [] },
       });
     }
+    const urls = Array.isArray(imageUrls) && imageUrls.length > 0 ? imageUrls : (imageUrl ? [imageUrl] : []);
     const product = await prisma.product.create({
       data: {
         name,
@@ -122,7 +123,9 @@ router.post('/', authMiddleware, requireRole('farmer', 'admin'), async (req, res
         unit,
         stock: Math.max(0, parseInt(stock) || 0),
         location: location || null,
-        imageUrl: imageUrl || null,
+        imageUrl: urls[0] || imageUrl || null,
+        imageUrls: urls.length > 0 ? JSON.stringify(urls) : null,
+        isReturnable: isReturnable !== false,
         variants: variants && variants.length > 0 ? {
           create: variants.map(v => ({
             unit: v.unit,
@@ -154,33 +157,57 @@ router.post('/', authMiddleware, requireRole('farmer', 'admin'), async (req, res
 
 router.patch('/:id', authMiddleware, requireRole('farmer', 'admin'), async (req, res, next) => {
   try {
-    const product = await prisma.product.findUnique({ where: { id: req.params.id } });
+    const product = await prisma.product.findUnique({ where: { id: req.params.id }, include: { variants: true } });
     if (!product) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Product not found', details: [] } });
     if (req.user.role !== 'admin' && product.farmerId !== req.user.id) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Not your product', details: [] } });
     }
-    const { name, description, categoryId, price, unit, stock, location, imageUrl, isActive } = req.body;
-    const updated = await prisma.product.update({
+    const { name, description, categoryId, price, unit, stock, location, imageUrl, imageUrls, isActive, isReturnable, mrp, variants: variantsBody } = req.body;
+    const data = {
+      ...(name != null && { name }),
+      ...(description !== undefined && { description }),
+      ...(categoryId != null && { categoryId }),
+      ...(price != null && { price: parseFloat(price) }),
+      ...(mrp != null && { mrp: parseFloat(mrp) }),
+      ...(unit != null && { unit }),
+      ...(stock != null && { stock: Math.max(0, parseInt(stock)) }),
+      ...(location !== undefined && { location }),
+      ...(imageUrl !== undefined && { imageUrl }),
+      ...(isActive !== undefined && { isActive }),
+      ...(isReturnable !== undefined && { isReturnable: !!isReturnable }),
+    };
+    if (Array.isArray(imageUrls)) {
+      const urls = imageUrls.filter(Boolean);
+      data.imageUrls = urls.length > 0 ? JSON.stringify(urls) : null;
+      data.imageUrl = urls[0] || null;
+    }
+    let updated = await prisma.product.update({
       where: { id: req.params.id },
-      data: {
-        ...(name != null && { name }),
-        ...(description !== undefined && { description }),
-        ...(categoryId != null && { categoryId }),
-        ...(price != null && { price: parseFloat(price) }),
-        ...(req.body.mrp != null && { mrp: parseFloat(req.body.mrp) }),
-        ...(unit != null && { unit }),
-        ...(stock != null && { stock: Math.max(0, parseInt(stock)) }),
-        ...(location !== undefined && { location }),
-        ...(imageUrl !== undefined && { imageUrl }),
-        ...(isActive !== undefined && { isActive }),
-      },
-      include: { category: true },
+      data,
+      include: { category: true, variants: true },
     });
     if (price != null && price !== product.price) {
       await prisma.priceHistory.create({ data: { productId: updated.id, price: updated.price } });
     }
+    if (Array.isArray(variantsBody) && variantsBody.length >= 0) {
+      await prisma.productVariant.deleteMany({ where: { productId: req.params.id } });
+      if (variantsBody.length > 0) {
+        await prisma.productVariant.createMany({
+          data: variantsBody.map((v) => ({
+            productId: req.params.id,
+            unit: String(v.unit || '').trim() || 'kg',
+            price: Number(v.price) || 0,
+            mrp: v.mrp != null ? Number(v.mrp) : null,
+            stock: Math.max(0, parseInt(v.stock) || 0),
+          })),
+        });
+      }
+      updated = await prisma.product.findUnique({
+        where: { id: req.params.id },
+        include: { category: true, variants: true },
+      });
+    }
 
-    // Audit Log
     await logAction({
       userId: req.user.id,
       action: 'UPDATE_PRODUCT',

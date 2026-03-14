@@ -58,13 +58,14 @@ router.get('/', authMiddleware, asyncHandler(async (req, res) => {
 
 router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (req, res) => {
   const { orderId, orderItemId, reason, details } = req.body || {};
+  let validatedItemId = null;
   if (!orderId || !reason) {
     return validationError(res, 'orderId and reason are required');
   }
 
   const order = await prisma.order.findFirst({
     where: { id: orderId, clientId: req.user.id },
-    include: { items: { include: { product: { select: { id: true, name: true } }, variant: { select: { id: true, unit: true } } } } },
+    include: { items: { include: { product: { select: { id: true, name: true, isReturnable: true } }, variant: { select: { id: true, unit: true } } } } },
   });
   if (!order) {
     return notFound(res, 'Order not found');
@@ -75,6 +76,25 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
     return validationError(res, 'Returns can only be requested for delivered orders');
   }
 
+  // Validate returnable: per-item or full order
+  if (orderItemId) {
+    const item = order.items.find((i) => i.id === orderItemId);
+    if (!item) {
+      return validationError(res, 'orderItemId does not belong to this order');
+    }
+    if (item.product && item.product.isReturnable === false) {
+      return validationError(res, `"${item.product.name}" is not returnable.`);
+    }
+    validatedItemId = item.id;
+  } else {
+    // Full order return: all items must be returnable
+    const nonReturnable = order.items.filter((i) => i.product && i.product.isReturnable === false);
+    if (nonReturnable.length > 0) {
+      const names = nonReturnable.map((i) => i.product?.name).filter(Boolean).join(', ');
+      return validationError(res, `Some items are not returnable: ${names}. Request return for returnable items only.`);
+    }
+  }
+
   // 48-hour return window from deliveryDate
   if (order.deliveryDate) {
     const windowMs = 48 * 60 * 60 * 1000;
@@ -83,22 +103,17 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
     }
   }
 
-  // Prevent duplicate return requests on the same order
+  // Prevent duplicate return requests on the same order (for full-order return) or same order+item
   const existing = await prisma.returnRequest.findFirst({
-    where: { orderId, clientId: req.user.id, status: { notIn: ['rejected'] } },
+    where: {
+      orderId,
+      clientId: req.user.id,
+      status: { notIn: ['rejected'] },
+      ...(orderItemId ? { orderItemId } : {}),
+    },
   });
   if (existing) {
-    return validationError(res, 'A return request already exists for this order');
-  }
-
-  // Validate per-item if provided
-  let validatedItemId = null;
-  if (orderItemId) {
-    const item = order.items.find((i) => i.id === orderItemId);
-    if (!item) {
-      return validationError(res, 'orderItemId does not belong to this order');
-    }
-    validatedItemId = item.id;
+    return validationError(res, orderItemId ? 'A return request already exists for this item.' : 'A return request already exists for this order');
   }
 
   const created = await prisma.returnRequest.create({

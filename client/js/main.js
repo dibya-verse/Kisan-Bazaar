@@ -20,9 +20,7 @@ const ROUTES = {
   '/': renderLanding,
   '/login': renderLogin,
   '/login-consumer': renderLogin,
-  '/login-partner': renderLogin,
   '/register-consumer': renderLogin,
-  '/register-partner': renderLogin,
   '/browse': renderBrowse,
   '/orders': renderOrders,
   '/profile': renderProfile,
@@ -33,10 +31,8 @@ const TITLES = {
   '': 'KisanBazaar — Farm Fresh, Direct to You',
   '/': 'KisanBazaar — Farm Fresh, Direct to You',
   '/login': 'KisanBazaar — Login / Register',
-  '/login-consumer': 'KisanBazaar — Consumer Login',
-  '/login-partner': 'KisanBazaar — Partner Login',
-  '/register-consumer': 'KisanBazaar — Consumer Registration',
-  '/register-partner': 'KisanBazaar — Partner Onboarding',
+  '/login-consumer': 'KisanBazaar — Sign in',
+  '/register-consumer': 'KisanBazaar — Sign in',
   '/browse': 'KisanBazaar — Browse',
   '/cart': 'KisanBazaar — Your Cart',
   '/orders': 'KisanBazaar — My Orders',
@@ -46,14 +42,14 @@ const TITLES = {
 let currentUnmount = null;
 
 const PUBLIC_PATHS = new Set([
-  '', '/', '/browse', '/cart', '/login', '/login-consumer', '/login-partner', '/register-consumer', '/register-partner'
+  '', '/', '/browse', '/cart', '/login', '/login-consumer', '/register-consumer'
 ]);
-// Client app: consumer-only. Admin/Farmer/Delivery use admin app.
+// Client app: consumer-only. Partners use the admin app on a different port.
 const ROLE_ALLOWED_PATHS = {
   consumer: new Set(['', '/', '/browse', '/cart', '/orders', '/profile', '/login', '/login-consumer', '/register-consumer']),
-  farmer: new Set(['', '/', '/login', '/login-partner', '/register-partner']),
-  delivery: new Set(['', '/', '/login', '/login-partner', '/register-partner']),
-  admin: new Set(['', '/', '/login', '/login-partner', '/register-partner']),
+  farmer: new Set(['', '/']),
+  delivery: new Set(['', '/']),
+  admin: new Set(['', '/']),
 };
 
 function getDefaultPathByRole(user) {
@@ -114,12 +110,16 @@ async function run() {
     return hideSpinnerAndReturn();
   }
 
-  if (
-    (pathKey === '/login-consumer' || pathKey === '/login-partner' || pathKey === '/register-consumer' || pathKey === '/register-partner')
-    && isLoggedIn
-  ) {
+  if ((pathKey === '/login-consumer' || pathKey === '/register-consumer') && isLoggedIn) {
     navigateTo(getDefaultPathByRole(user));
     return hideSpinnerAndReturn();
+  }
+
+  // Partner routes: redirect to admin app (different port)
+  if (pathKey === '/login-partner' || pathKey === '/register-partner') {
+    const adminBase = AppConfig.ADMIN_APP_URL || 'http://localhost:8081';
+    window.location.href = pathKey === '/register-partner' ? `${adminBase}#/register-partner` : `${adminBase}#/login-partner`;
+    return;
   }
 
   const isProductDetail = pathKey.startsWith('/product/');

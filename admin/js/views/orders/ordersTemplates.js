@@ -54,10 +54,10 @@ export function getOrdersLayoutTemplate(statusFilter = '') {
 
 export function getOrderDetailModalLayout() {
   return `
-    <div class="bg-white rounded-[2.5rem] max-w-lg w-full max-h-[90vh] overflow-hidden shadow-2xl slide-up relative">
+    <div class="bg-white rounded-[2.5rem] w-full max-w-2xl sm:max-w-3xl max-h-[90vh] min-h-0 flex flex-col shadow-2xl slide-up relative">
       <button class="absolute top-6 right-6 z-20 p-2 bg-gray-50 rounded-xl hover:bg-gray-100 transition-colors close-modal">${icons.x}</button>
-      <div class="p-8 pb-12 overflow-y-auto max-h-[90vh]">
-        <div class="flex justify-between items-center mb-10">
+      <div class="p-6 sm:p-8 pb-12 overflow-y-auto flex-1 min-h-0">
+        <div class="flex justify-between items-center mb-10 pr-12">
           <h2 class="text-2xl font-black text-gray-900 tracking-tight">Order Insight</h2>
         </div>
         
@@ -92,7 +92,7 @@ export function getOrderCardTemplate(order, statusColor, itemsLabel) {
     </div>
     <div class="flex gap-2">
        <button class="flex-1 bg-gray-50 text-gray-900 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-gray-900 hover:text-white transition-all view-btn">View Inside</button>
-       ${hasInvoice ? `<button type="button" class="p-3 bg-gray-50 text-gray-500 rounded-xl hover:bg-green-600 hover:text-white transition-all inv-btn" title="Invoice">${icons.document || '📄'}</button>` : ''}
+       ${hasInvoice ? `<button type="button" class="p-3 bg-gray-50 text-gray-500 rounded-xl hover:bg-green-600 hover:text-white transition-all inv-btn" title="Invoice"><span class="inline-flex [&_svg]:w-5 [&_svg]:h-5">${icons.document}</span></button>` : ''}
     </div>
   `;
 }

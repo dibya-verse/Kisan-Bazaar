@@ -1,17 +1,24 @@
 import { icons } from '../../utils/icons.js';
 import { getImageSrc } from '../../api.js';
 
-export function getProductDialogTemplate(product, imgUrl) {
+function toFixed2(val) {
+  const n = Number(val);
+  return Number.isFinite(n) ? n.toFixed(2) : '0.00';
+}
+
+export function getProductDialogTemplate(product) {
   const isCheckedTrue = !product || product.isActive !== false ? 'checked' : '';
   const isCheckedFalse = product && product.isActive === false ? 'checked' : '';
+  const returnableChecked = !product || product.isReturnable !== false ? 'checked' : '';
+  const nonReturnableChecked = product && product.isReturnable === false ? 'checked' : '';
 
   return `
-    <div role="dialog" aria-modal="true" aria-labelledby="modal-title" class="bg-white rounded-3xl w-full max-w-2xl max-h-[90vh] shadow-2xl relative overflow-hidden flex flex-col slide-up border border-gray-100">
+    <div role="dialog" aria-modal="true" aria-labelledby="modal-title" class="bg-white rounded-3xl w-full max-w-4xl max-h-[90vh] shadow-2xl relative overflow-hidden flex flex-col slide-up border border-gray-100">
       <button aria-label="Close dialog" class="absolute top-6 right-6 z-20 p-2 text-gray-400 bg-gray-50 rounded-xl hover:bg-gray-100 hover:text-gray-900 transition-colors close-btn">${icons.x}</button>
       <div class="p-8 md:p-10 pb-12 overflow-y-auto">
-        <div class="flex justify-between items-center mb-8 pb-6 border-b border-gray-100">
-          <div>
-            <h2 id="modal-title" class="text-2xl font-black text-gray-900 tracking-tight">${product ? 'Edit Listing' : 'Create Listing'}</h2>
+        <div class="flex justify-between items-center mb-8 pb-6 border-b border-gray-100 pr-12">
+          <div class="min-w-0">
+            <h2 id="modal-title" class="text-2xl font-black text-gray-900 tracking-tight truncate">${product ? 'Edit Listing' : 'Create Listing'}</h2>
             <p class="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-1">Provide clear details for your produce</p>
           </div>
         </div>
@@ -39,22 +46,33 @@ export function getProductDialogTemplate(product, imgUrl) {
 
           <div class="space-y-4">
              <h3 class="text-xs font-black text-gray-900 uppercase tracking-widest border-b border-gray-50 pb-2">Pricing & Inventory</h3>
-             <div class="grid grid-cols-2 md:grid-cols-3 gap-5">
+             <div class="grid grid-cols-2 md:grid-cols-4 gap-5">
                <div>
                  <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 ml-1" for="prod-price">Price (₹)</label>
                  <div class="relative">
                    <span class="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-gray-400">₹</span>
-                   <input type="number" id="prod-price" name="price" step="0.01" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-3 pl-8 px-4 text-sm font-bold text-gray-900 outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all shadow-sm" value="${product?.price || '0'}" aria-required="true" required/>
+                   <input type="number" id="prod-price" name="price" step="0.01" min="0" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-3 pl-8 px-4 text-sm font-bold text-gray-900 outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all shadow-sm" value="${toFixed2(product?.price ?? product?.variants?.[0]?.price ?? 0)}" aria-required="true" required/>
+                 </div>
+               </div>
+               <div>
+                 <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 ml-1" for="prod-mrp">MRP (₹)</label>
+                 <div class="relative">
+                   <span class="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-gray-400">₹</span>
+                   <input type="number" id="prod-mrp" name="mrp" step="0.01" min="0" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-3 pl-8 px-4 text-sm font-bold text-gray-900 outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all shadow-sm" value="${product?.mrp != null ? toFixed2(product.mrp) : (product?.price != null ? toFixed2(product.price) : '')}" placeholder="Optional"/>
                  </div>
                </div>
                <div>
                  <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 ml-1" for="prod-unit">Unit</label>
-                 <input type="text" id="prod-unit" name="unit" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-3 px-4 text-sm font-bold text-gray-900 outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all shadow-sm" value="${product?.unit || 'kg'}" aria-required="true" required placeholder="kg, bunch, piece"/>
+                 <input type="text" id="prod-unit" name="unit" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-3 px-4 text-sm font-bold text-gray-900 outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all shadow-sm" value="${product?.unit ?? (product?.variants?.[0]?.unit) ?? 'kg'}" aria-required="true" required placeholder="kg, bunch, piece"/>
                </div>
-               <div class="col-span-2 md:col-span-1">
-                 <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 ml-1" for="prod-stock">Stock Available</label>
-                 <input type="number" id="prod-stock" name="stock" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-3 px-4 text-sm font-bold text-gray-900 outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all shadow-sm" value="${product?.stock || '0'}" aria-required="true" required/>
+               <div>
+                 <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-1.5 ml-1" for="prod-stock">Stock</label>
+                 <input type="number" id="prod-stock" name="stock" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-3 px-4 text-sm font-bold text-gray-900 outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all shadow-sm" value="${product?.stock ?? (product?.variants?.[0]?.stock) ?? '0'}" aria-required="true" required/>
                </div>
+             </div>
+             <div id="variants-container" class="space-y-4 pt-2"></div>
+             <div class="pt-3">
+               <button type="button" id="add-variant-btn" class="py-2.5 px-4 bg-gray-100 text-gray-700 rounded-xl text-xs font-black hover:bg-gray-200 transition-all border border-gray-200">+ Add variant</button>
              </div>
           </div>
           
@@ -80,23 +98,32 @@ export function getProductDialogTemplate(product, imgUrl) {
                    </div>
                  </div>
                </div>
+               <div class="col-span-2 md:col-span-1 border border-gray-100 rounded-xl p-3 bg-gray-50 shadow-sm flex items-center">
+                 <div class="w-full">
+                   <label class="block text-[10px] font-black text-gray-500 uppercase tracking-widest mb-2">Returns</label>
+                   <div class="flex items-center gap-6">
+                     <label class="flex items-center gap-2 cursor-pointer group">
+                       <input type="radio" name="isReturnable" value="true" ${returnableChecked} class="w-4 h-4 text-green-600 focus:ring-green-500 border-gray-300">
+                       <span class="text-xs font-bold text-gray-700 group-hover:text-green-700 transition-colors">Returnable</span>
+                     </label>
+                     <label class="flex items-center gap-2 cursor-pointer group">
+                       <input type="radio" name="isReturnable" value="false" ${nonReturnableChecked} class="w-4 h-4 text-gray-400 focus:ring-gray-500 border-gray-300">
+                       <span class="text-xs font-bold text-gray-500 group-hover:text-gray-900 transition-colors">Non-returnable</span>
+                     </label>
+                   </div>
+                 </div>
+               </div>
              </div>
           </div>
           
           <div class="space-y-4">
-            <h3 class="text-xs font-black text-gray-900 uppercase tracking-widest border-b border-gray-50 pb-2">Product Photo</h3>
-            <div class="flex items-center gap-5 p-4 border border-dashed border-gray-300 rounded-2xl bg-gray-50/50">
-               <div id="img-preview-container" class="w-24 h-24 bg-white rounded-xl border border-gray-200 shadow-sm flex items-center justify-center overflow-hidden flex-shrink-0 relative group" aria-hidden="true">
-                  ${imgUrl ? `<img src="${getImageSrc(imgUrl)}" class="w-full h-full object-cover transition-transform group-hover:scale-105"/>` : `<span class="text-gray-300 text-3xl">${icons.camera || '📷'}</span>`}
-               </div>
-               <div class="flex-1 space-y-3">
-                  <input type="file" id="img-file-input" class="hidden" accept="image/*" aria-label="Upload product photo"/>
-                  <div class="flex flex-wrap gap-2">
-                    <button type="button" id="img-upload-btn" class="flex-1 py-2.5 px-4 bg-white border border-gray-200 shadow-sm rounded-xl text-xs font-black text-gray-700 hover:text-green-700 hover:border-green-200 transition-all">Choose Photo</button>
-                    <button type="button" id="img-remove-btn" class="py-2.5 px-4 bg-red-50 text-red-600 rounded-xl text-xs font-black hover:bg-red-100 transition-all ${imgUrl ? '' : 'hidden'}">Remove</button>
-                  </div>
-                  <input type="url" name="imageUrl" id="img-url-input" class="w-full bg-white border border-gray-200 rounded-xl py-2 px-4 text-xs font-bold text-gray-500 outline-none focus:border-green-500 focus:bg-white transition-all" value="${imgUrl}" aria-label="Image URL" placeholder="Or paste image URL..."/>
-               </div>
+            <h3 class="text-xs font-black text-gray-900 uppercase tracking-widest border-b border-gray-50 pb-2">Product images</h3>
+            <p class="text-xs text-gray-500">Upload one or more images. The system will map them automatically. First image is the main display image.</p>
+            <div id="product-images-container" class="space-y-3"></div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="add-product-image-btn" class="py-2.5 px-4 bg-gray-100 text-gray-700 rounded-xl text-xs font-black hover:bg-gray-200 transition-all">+ Add image</button>
+              <input type="file" id="img-file-input" class="hidden" accept="image/*" aria-label="Upload image"/>
+              <button type="button" id="img-upload-btn" class="py-2.5 px-4 bg-white border border-gray-200 shadow-sm rounded-xl text-xs font-black text-gray-700 hover:text-green-700 hover:border-green-200 transition-all">Upload & add</button>
             </div>
           </div>
 
@@ -113,16 +140,17 @@ export function getProductDialogTemplate(product, imgUrl) {
 }
 
 export function getFarmerOrderDetailTemplate(order) {
-  const itemsHtml = order.items.map(i => `
+  const customer = order.client || order.user || {};
+  const itemsHtml = (order.items || []).map(i => `
     <div class="flex items-center gap-4 py-4 group">
       <div class="w-14 h-14 bg-gray-50 rounded-2xl overflow-hidden border border-gray-200 shadow-sm flex-shrink-0">
          <img src="${getImageSrc(i.product?.imageUrl)}" class="w-full h-full object-cover transition-transform group-hover:scale-110 duration-500"/>
       </div>
       <div class="flex-1 min-w-0">
-        <p class="font-black text-gray-900 text-sm truncate">${i.product?.name}</p>
-        <p class="text-[10px] font-black text-gray-500 uppercase tracking-widest mt-0.5">${i.quantity} Units @ ₹${i.price}</p>
+        <p class="font-black text-gray-900 text-sm truncate">${i.product?.name || 'Item'}</p>
+        <p class="text-[10px] font-black text-gray-500 uppercase tracking-widest mt-0.5">${i.quantity} Units @ ₹${Number(i.price).toFixed(2)}</p>
       </div>
-      <p class="font-black text-gray-900 text-lg">₹${i.price * i.quantity}</p>
+      <p class="font-black text-gray-900 text-lg">₹${(i.price * i.quantity).toFixed(2)}</p>
     </div>
   `).join('');
 
@@ -130,9 +158,9 @@ export function getFarmerOrderDetailTemplate(order) {
     <div class="bg-gray-50/80 rounded-3xl p-6 border border-gray-200 shadow-sm relative overflow-hidden">
       <div class="absolute right-0 top-0 w-24 h-24 bg-green-500/5 rounded-bl-full"></div>
       <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 relative z-10">Customer Info</p>
-      <p class="text-sm font-black text-gray-900 relative z-10">${order.user.firstName} ${order.user.lastName}</p>
-      <p class="text-xs font-bold text-gray-600 mt-1 relative z-10 flex items-center gap-2">${icons.phone || '📞'} ${order.user.phone || 'No phone'}</p>
-      <p class="text-xs font-bold text-gray-600 mt-1 relative z-10 flex items-center gap-2">${icons.mapPin || '📍'} ${order.user.location || 'No location'}</p>
+      <p class="text-sm font-black text-gray-900 relative z-10">${customer.firstName || ''} ${customer.lastName || ''}</p>
+      <p class="text-xs font-bold text-gray-600 mt-1 relative z-10 flex items-center gap-2"><span class="inline-flex [&_svg]:w-4 [&_svg]:h-4">${icons.phone}</span> ${customer.phone || 'No phone'}</p>
+      <p class="text-xs font-bold text-gray-600 mt-1 relative z-10 flex items-center gap-2"><span class="inline-flex [&_svg]:w-4 [&_svg]:h-4">${icons.mapPin}</span> ${customer.location || 'No location'}</p>
     </div>
 
     <div class="space-y-2 mt-6">
@@ -140,6 +168,13 @@ export function getFarmerOrderDetailTemplate(order) {
       <div class="divide-y divide-gray-100">${itemsHtml}</div>
     </div>
 
+    ${['dispatched', 'out_for_delivery'].includes(order.status) && order.otp ? `
+    <div class="bg-green-50 rounded-2xl p-5 border border-green-100">
+      <p class="text-[10px] font-black text-green-700 uppercase tracking-widest mb-2">Delivery verification OTP</p>
+      <p class="text-2xl font-black text-green-800 tracking-widest">${order.otp}</p>
+      <p class="text-xs text-green-600 mt-2">Share this code with the delivery partner to complete delivery.</p>
+    </div>
+    ` : ''}
     ${order.status === 'delivered' && order.proofOfDeliveryUrl ? `
     <div class="space-y-4 pt-6 mt-4 border-t border-gray-100">
       <h3 class="text-xs font-black text-gray-400 uppercase tracking-widest">Fulfillment Proof</h3>
@@ -152,7 +187,7 @@ export function getFarmerOrderDetailTemplate(order) {
     ${['accepted', 'dispatched', 'delivered'].includes(order.status) ? `
     <div class="pt-8">
       <button type="button" class="download-invoice-btn w-full bg-gray-900 text-white py-4 rounded-2xl font-black text-sm uppercase tracking-widest shadow-xl hover:bg-black hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2" data-order-id="${order.id}">
-         ${icons.document || '📄'} Download Invoice
+         <span class="inline-flex [&_svg]:w-5 [&_svg]:h-5">${icons.document}</span> Download Invoice
       </button>
     </div>
     ` : ''}

@@ -6,9 +6,9 @@ export function getAdminDashboardLayout() {
       <!-- Sidebar -->
       <aside class="w-72 bg-white border-r border-slate-100 flex flex-col pt-8 px-6 pb-20 sticky top-20 h-[calc(100vh-80px)] z-40">
         <div class="flex items-center gap-4 mb-10 px-2">
-           <div class="w-12 h-12 bg-gray-900 text-white font-black text-xl flex items-center justify-center rounded-2xl shadow-lg border-2 border-white">A</div>
-           <div>
-             <h3 class="font-black text-gray-900 text-sm tracking-tight leading-none">Admin Portal</h3>
+           <div class="w-14 h-14 min-w-[3.5rem] min-h-[3.5rem] bg-gray-900 text-white font-black text-2xl flex items-center justify-center rounded-2xl shadow-lg border-2 border-white shrink-0 select-none" id="admin-user-initial" aria-hidden="true">A</div>
+           <div class="min-w-0 flex-1">
+             <h3 class="font-black text-gray-900 text-sm tracking-tight leading-none truncate" id="admin-user-name">Admin</h3>
              <span class="text-[10px] font-black text-red-600 uppercase tracking-widest mt-1.5 inline-block bg-red-50 px-2 py-0.5 rounded-md">Super User</span>
            </div>
         </div>

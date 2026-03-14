@@ -183,7 +183,12 @@ router.post('/send-otp', async (req, res, next) => {
       await prisma.user.update({ where: { id: entity.id }, data: { otp, otpExpiresAt } });
     }
 
-    console.log(`[SERVICE_UNAVAILABLE] OTP for ${identifier} → ${otp}`);
+    if (process.env.NODE_ENV !== 'production' && typeof console !== 'undefined') {
+      const masked = identifier.includes('@')
+        ? identifier.split('@').map((p, i) => (i === 0 ? p.charAt(0) + '***' : p)).join('@')
+        : identifier.slice(0, 2) + '****' + identifier.slice(-2);
+      console.log('[OTP] Sent to', masked, '(dev only)');
+    }
     res.json({ success: true, message: 'OTP sent' });
   } catch (e) {
     next(e);

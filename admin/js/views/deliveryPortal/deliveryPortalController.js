@@ -38,7 +38,7 @@ export function initDeliveryPortalController(container, ctx) {
       const statusLabel = assignmentStatus.replaceAll('_', ' ');
       
       const div = document.createElement('div');
-      div.className = 'delivery-card bg-white rounded-[2.5rem] p-8 border border-gray-100 shadow-sm overflow-hidden relative fade-in';
+      div.className = 'delivery-card flex flex-col bg-white rounded-[2.5rem] p-8 border border-gray-100 shadow-sm overflow-hidden relative fade-in min-h-[280px]';
       div.innerHTML = getDeliveryCardTemplate(order, assignmentStatus, statusLabel);
 
       div.querySelector('.primary-action')?.addEventListener('click', async () => {

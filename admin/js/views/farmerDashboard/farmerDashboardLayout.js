@@ -6,9 +6,9 @@ export function getFarmerDashboardLayout() {
       <!-- Sidebar -->
       <aside class="w-full md:w-72 bg-white border-r border-gray-100 flex flex-col pt-8 px-6 pb-8 sticky top-0 h-screen z-40 overflow-y-auto shadow-[4px_0_24px_rgba(0,0,0,0.01)] transition-all">
         <div class="flex items-center gap-4 mb-10 px-2 group cursor-pointer dash-profile-link" data-nav="#/profile">
-           <div class="w-12 h-12 bg-green-600 text-white font-black text-xl flex items-center justify-center rounded-2xl shadow-lg shadow-green-600/20 border-2 border-white group-hover:scale-110 group-hover:rotate-3 transition-all" id="user-initial">F</div>
-           <div>
-             <h3 class="font-black text-gray-900 text-sm tracking-tight leading-none truncate w-32" id="user-name">Farmer</h3>
+           <div class="w-14 h-14 min-w-[3.5rem] min-h-[3.5rem] bg-green-600 text-white font-black text-2xl flex items-center justify-center rounded-2xl shadow-lg shadow-green-600/20 border-2 border-white group-hover:scale-105 transition-transform select-none shrink-0" id="user-initial" aria-hidden="true">F</div>
+           <div class="min-w-0 flex-1">
+             <h3 class="font-black text-gray-900 text-sm tracking-tight leading-none truncate" id="user-name">Farmer</h3>
              <span class="text-[10px] font-black text-green-600 uppercase tracking-widest mt-1.5 inline-block bg-green-50 px-2 py-0.5 rounded-md">Verified Farmer</span>
            </div>
         </div>
@@ -91,7 +91,7 @@ export function getFarmerDashboardLayout() {
                   </div>
                   <div class="bg-white p-6 rounded-3xl border border-gray-200 shadow-sm hover:shadow-md hover:-translate-y-1 relative overflow-hidden group transition-all duration-300">
                      <div class="absolute top-0 right-0 w-32 h-32 bg-gradient-to-bl from-red-500/10 to-transparent rounded-bl-full group-hover:scale-105 transition-transform duration-500"></div>
-                     <div class="w-12 h-12 bg-red-50 text-red-600 rounded-2xl flex items-center justify-center mb-4 shadow-sm border border-red-100">${icons.user || '⭐'}</div>
+                     <div class="w-12 h-12 bg-red-50 text-red-600 rounded-2xl flex items-center justify-center mb-4 shadow-sm border border-red-100">${icons.user}</div>
                      <p class="text-[10px] font-black text-gray-500 uppercase tracking-widest">Farmer Rating</p>
                      <h3 class="text-3xl font-black text-gray-900 mt-1">4.8</h3>
                   </div>
@@ -103,13 +103,12 @@ export function getFarmerDashboardLayout() {
                      <div class="bg-green-600 text-white px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest whitespace-nowrap shadow-lg shadow-green-600/20">LIVE MANDI RATES</div>
                      <div class="flex-1 overflow-hidden">
                         <div class="flex gap-12 animate-scroll-text whitespace-nowrap font-bold text-xs text-white/80">
-                           <span>🍅 Onion (Nashik): ₹22/kg <span class="text-red-400">↓ 2%</span></span>
-                           <span>🍅 Tomato (Pimpalgaon): ₹18/kg <span class="text-green-400">↑ 5%</span></span>
-                           <span>🥬 Spinach (Local): ₹15/bunch <span class="text-green-400">↑ 1%</span></span>
-                           <span>🌽 Sweet Corn: ₹12/pc <span class="text-gray-400">─ 0%</span></span>
-                           <span>🥔 Potato (Indore): ₹14/kg <span class="text-red-400">↓ 1%</span></span>
-                           <!-- Duplicate for seamless loop -->
-                           <span>🍅 Onion (Nashik): ₹22/kg <span class="text-red-400">↓ 2%</span></span>
+                           <span>Onion (Nashik): ₹22/kg <span class="text-red-400">↓ 2%</span></span>
+                           <span>Tomato (Pimpalgaon): ₹18/kg <span class="text-green-400">↑ 5%</span></span>
+                           <span>Spinach (Local): ₹15/bunch <span class="text-green-400">↑ 1%</span></span>
+                           <span>Sweet Corn: ₹12/pc <span class="text-gray-400">─ 0%</span></span>
+                           <span>Potato (Indore): ₹14/kg <span class="text-red-400">↓ 1%</span></span>
+                           <span>Onion (Nashik): ₹22/kg <span class="text-red-400">↓ 2%</span></span>
                         </div>
                      </div>
                   </div>
@@ -144,7 +143,7 @@ export function getFarmerDashboardLayout() {
                         
                         <div class="space-y-6">
                           <div class="flex items-center gap-6">
-                             <div class="text-4xl">🌤️</div>
+                             <div class="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center border border-blue-100 [&_svg]:w-8 [&_svg]:h-8">${icons.cloudSun || icons.mapPin}</div>
                              <div>
                                 <p class="text-4xl font-black text-gray-900">28°C</p>
                                 <p class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Partly Cloudy · Nashik</p>

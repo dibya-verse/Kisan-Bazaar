@@ -128,7 +128,9 @@ model Product {
   stock       Int      @default(0)
   location    String?
   imageUrl    String?
+  imageUrls   String?  // JSON array of image URLs for multiple images
   isActive    Boolean  @default(true)
+  isReturnable Boolean @default(true)  // If false, item cannot be returned
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

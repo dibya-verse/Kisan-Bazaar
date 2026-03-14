@@ -52,7 +52,8 @@ export const AppConfig = {
       PAYMENTS: '/profile/payments'
     },
     CONFIG: {
-      FEES: '/config/fees'
+      FEES: '/config/fees',
+      RETURN_POLICY: '/config/return-policy'
     },
     UPLOAD: {
       IMAGE: '/upload'

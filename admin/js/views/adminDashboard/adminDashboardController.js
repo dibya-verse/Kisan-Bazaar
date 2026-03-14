@@ -27,6 +27,11 @@ export async function initAdminDashboardController(container) {
 
   container.innerHTML = getAdminDashboardLayout();
 
+  const initialEl = container.querySelector('#admin-user-initial');
+  const nameEl = container.querySelector('#admin-user-name');
+  if (initialEl && user?.firstName) initialEl.textContent = user.firstName[0].toUpperCase();
+  if (nameEl) nameEl.textContent = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() || 'Admin';
+
   container.querySelector('#dash-logout').addEventListener('click', () => {
     api.logout();
     navigateTo('#/login');

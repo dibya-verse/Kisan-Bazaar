@@ -27,10 +27,6 @@ function requestLogger(req, res, next) {
     if (!res.writableFinished) logResponse();
   });
 
-  if (url.startsWith('/api/') && ['POST', 'PUT', 'PATCH'].includes(method) && req.body && Object.keys(req.body).length > 0) {
-    // Body logging removed for production privacy and log cleanliness
-  }
-
   next();
 }
 

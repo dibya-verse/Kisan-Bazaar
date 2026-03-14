@@ -2,29 +2,93 @@
   "openapi": "3.0.3",
   "info": {
     "title": "KisanBazaar API",
-    "description": "Farm-to-table marketplace API with split Client/User architecture. Features OTP-based quick onboarding for consumers and role-based access for staff.",
-    "version": "1.1.0"
+    "description": "Farm-to-table marketplace API. Consumer (Client) and staff (User) auth; OTP for consumers, email/password for staff. Role-based: consumer, farmer, delivery, admin. Full endpoint list and request/response shapes: see docs/API_REFERENCE.md in the repo.",
+    "version": "1.2.0"
   },
-  "servers": [
-    {
-      "url": "http://localhost:8080/api/v1",
-      "description": "Development Server"
-    }
-  ],
+  "servers": [{ "url": "http://localhost:3000/api/v1", "description": "Backend API" }],
   "tags": [
     { "name": "Auth", "description": "Authentication and onboarding" },
-    { "name": "Client Profile", "description": "Consumer address and payment management" },
-    { "name": "Products", "description": "Product catalog and farmer management" },
-    { "name": "Cart", "description": "Shopping cart operations" },
+    { "name": "Categories", "description": "Product categories" },
+    { "name": "Products", "description": "Catalog and farmer products" },
+    { "name": "Cart", "description": "Shopping cart (consumer)" },
+    { "name": "Coupons", "description": "Discount vouchers" },
     { "name": "Orders", "description": "Order lifecycle and delivery" },
-    { "name": "Messages", "description": "Inter-user communication" }
+    { "name": "Returns", "description": "Return requests" },
+    { "name": "Profile", "description": "Addresses and payment methods (consumer)" },
+    { "name": "Config", "description": "Platform fees and return policy" },
+    { "name": "Dashboard", "description": "Admin and farmer stats" },
+    { "name": "Upload", "description": "Image upload" },
+    { "name": "Reviews", "description": "Product reviews" },
+    { "name": "Messages", "description": "Inter-user messaging" }
   ],
   "paths": {
+    "/auth/check-user": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Check if user exists",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": { "type": "string" },
+                  "phone": { "type": "string" },
+                  "identifier": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "User found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessWithData" } } },
+          "400": { "description": "Identifier required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } },
+          "404": { "description": "User not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+        }
+      }
+    }
+    },
+    "/auth/register": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Register partner (sends OTP)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password", "role", "firstName", "lastName"],
+                "properties": {
+                  "email": { "type": "string", "format": "email" },
+                  "password": { "type": "string", "minLength": 6 },
+                  "role": { "type": "string", "enum": ["farmer", "consumer", "delivery"] },
+                  "firstName": { "type": "string" },
+                  "lastName": { "type": "string" },
+                  "phone": { "type": "string" },
+                  "location": { "type": "string" },
+                  "farmName": { "type": "string" },
+                  "crops": { "type": "string" },
+                  "vehicleType": { "type": "string" },
+                  "licenseNo": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Registered; verify with login-otp" },
+          "400": { "description": "Validation error" },
+          "409": { "description": "Email already registered" }
+        }
+      }
+    }
+    },
     "/auth/send-otp": {
       "post": {
         "tags": ["Auth"],
-        "summary": "Send OTP for Login/Signup",
-        "description": "Sends an OTP to a phone number (Client) or email (User). For Clients, this also handles auto-registration.",
+        "summary": "Send OTP (phone or email)",
         "requestBody": {
           "required": true,
           "content": {
@@ -40,16 +104,17 @@
           }
         },
         "responses": {
-          "200": { "description": "OTP sent successfully" },
-          "400": { "description": "Validation error" }
+          "200": { "description": "OTP sent" },
+          "400": { "description": "Phone or email required" },
+          "404": { "description": "User not found (email)" }
         }
       }
+    }
     },
     "/auth/login-otp": {
       "post": {
         "tags": ["Auth"],
-        "summary": "Verify OTP and Login",
-        "description": "Verifies the OTP sent via /send-otp and returns a JWT token.",
+        "summary": "Verify OTP and get JWT",
         "requestBody": {
           "required": true,
           "content": {
@@ -67,16 +132,16 @@
           }
         },
         "responses": {
-          "200": { "description": "Successfully authenticated" },
-          "401": { "description": "Invalid OTP" }
+          "200": { "description": "Returns { data: { user, token } }" },
+          "400": { "description": "Identifier and OTP required" },
+          "401": { "description": "Invalid or expired OTP" }
         }
       }
     },
     "/auth/login": {
       "post": {
         "tags": ["Auth"],
-        "summary": "Password Login (Staff Only)",
-        "description": "Traditional email/password login for Admin, Farmer, and Delivery roles.",
+        "summary": "Password login (staff only)",
         "requestBody": {
           "required": true,
           "content": {
@@ -93,23 +158,457 @@
           }
         },
         "responses": {
-          "200": { "description": "Successfully authenticated" },
-          "401": { "description": "Invalid credentials" }
+          "200": { "description": "Returns { data: { user, token } }" },
+          "401": { "description": "Invalid credentials" },
+          "403": { "description": "Consumers must use OTP" }
         }
+      }
+    },
+    "/auth/forgot-password": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Request password reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "email": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Simulated success" } }
+      }
+    },
+    "/auth/reset-password": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Set new password (dev only)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": { "type": "string" },
+                  "token": { "type": "string" },
+                  "newPassword": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Password reset" }, "400": { "description": "Disabled in production" } }
+      }
+    },
+    "/auth/change-password": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Change password (JWT)",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["oldPassword", "newPassword"],
+                "properties": {
+                  "oldPassword": { "type": "string" },
+                  "newPassword": { "type": "string", "minLength": 6 }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Password changed" }, "401": { "description": "Incorrect old password" } }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": ["Auth"],
+        "summary": "Current user (User or Client)",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Returns { data: User | Client }" },
+          "401": { "description": "Unauthorized" },
+          "404": { "description": "User not found" }
+        }
+      }
+    },
+    "/categories": {
+      "get": {
+        "tags": ["Categories"],
+        "summary": "List categories",
+        "responses": { "200": { "description": "List of categories" } }
+      },
+      "post": {
+        "tags": ["Categories"],
+        "summary": "Create category",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "slug"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "slug": { "type": "string" },
+                  "description": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Category created" }, "403": { "description": "Admin only" } }
+      }
+    },
+    "/categories/{id}": {
+      "get": {
+        "tags": ["Categories"],
+        "summary": "Get category",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Category" }, "404": { "description": "Not found" } }
+      },
+      "patch": {
+        "tags": ["Categories"],
+        "summary": "Update category",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "slug": { "type": "string" },
+                  "description": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated" }, "403": { "description": "Admin only" } }
+      },
+      "delete": {
+        "tags": ["Categories"],
+        "summary": "Delete category",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "204": { "description": "Deleted" }, "403": { "description": "Admin only" } }
+      }
+    },
+    "/products": {
+      "get": {
+        "tags": ["Products"],
+        "summary": "List products",
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } },
+          { "name": "category", "in": "query", "description": "id or slug", "schema": { "type": "string" } },
+          { "name": "location", "in": "query", "schema": { "type": "string" } },
+          { "name": "sort", "in": "query", "schema": { "type": "string", "enum": ["createdAt_desc", "price_asc", "price_desc"] } },
+          { "name": "q", "in": "query", "description": "Search", "schema": { "type": "string" } },
+          { "name": "my", "in": "query", "description": "true = farmer's products (JWT required)", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "List with meta: { total, page, limit }" } }
+      },
+      "post": {
+        "tags": ["Products"],
+        "summary": "Create product",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "categoryId", "price", "unit"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "description": { "type": "string" },
+                  "categoryId": { "type": "string" },
+                  "price": { "type": "number" },
+                  "mrp": { "type": "number" },
+                  "unit": { "type": "string" },
+                  "stock": { "type": "integer" },
+                  "location": { "type": "string" },
+                  "imageUrl": { "type": "string" },
+                  "imageUrls": { "type": "array", "items": { "type": "string" } },
+                  "isReturnable": { "type": "boolean" },
+                  "variants": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "unit": { "type": "string" },
+                        "price": { "type": "number" },
+                        "mrp": { "type": "number" },
+                        "stock": { "type": "integer" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Product created" }, "403": { "description": "Farmer or admin only" } }
+      }
+    },
+    "/products/{id}": {
+      "get": {
+        "tags": ["Products"],
+        "summary": "Get product",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Product with category, farmer, variants" }, "404": { "description": "Not found" } }
+      },
+      "patch": {
+        "tags": ["Products"],
+        "summary": "Update product",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "description": { "type": "string" },
+                  "categoryId": { "type": "string" },
+                  "price": { "type": "number" },
+                  "mrp": { "type": "number" },
+                  "unit": { "type": "string" },
+                  "stock": { "type": "integer" },
+                  "location": { "type": "string" },
+                  "imageUrl": { "type": "string" },
+                  "imageUrls": { "type": "array", "items": { "type": "string" } },
+                  "isActive": { "type": "boolean" },
+                  "isReturnable": { "type": "boolean" },
+                  "variants": { "type": "array", "items": { "type": "object" } }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated product" }, "403": { "description": "Not your product" } }
+      },
+      "delete": {
+        "tags": ["Products"],
+        "summary": "Delete product",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "204": { "description": "Deleted" }, "403": { "description": "Not your product" } }
+      }
+    },
+    "/products/{id}/price-history": {
+      "get": {
+        "tags": ["Products"],
+        "summary": "Price history",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } }
+        ],
+        "responses": { "200": { "description": "Array of { price, recordedAt }" } }
+      }
+    },
+    "/cart": {
+      "get": {
+        "tags": ["Cart"],
+        "summary": "Get cart with bill details",
+        "security": [{ "bearerAuth": [] }],
+        "responses": { "200": { "description": "Cart, items, billDetails" } }
+      },
+      "patch": {
+        "tags": ["Cart"],
+        "summary": "Update coupon code",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "couponCode": { "type": "string", "nullable": true } }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated cart" } }
+      }
+    },
+    "/cart/items": {
+      "post": {
+        "tags": ["Cart"],
+        "summary": "Add cart item",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["productId"],
+                "properties": {
+                  "productId": { "type": "string" },
+                  "variantId": { "type": "string" },
+                  "quantity": { "type": "integer" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Cart item" }, "201": { "description": "Created" } }
+      }
+    },
+    "/cart/items/{id}": {
+      "patch": {
+        "tags": ["Cart"],
+        "summary": "Update item quantity",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "quantity": { "type": "integer" } }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated" }, "204": { "description": "Removed" } }
+      },
+      "delete": {
+        "tags": ["Cart"],
+        "summary": "Remove cart item",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "204": { "description": "Deleted" } }
+      }
+    },
+    "/coupons": {
+      "get": {
+        "tags": ["Coupons"],
+        "summary": "List coupons",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } },
+          { "name": "active", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "List with meta" } }
+      },
+      "post": {
+        "tags": ["Coupons"],
+        "summary": "Create coupon",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["code", "type", "value"],
+                "properties": {
+                  "code": { "type": "string" },
+                  "type": { "type": "string", "enum": ["percentage", "fixed_amount"] },
+                  "value": { "type": "number" },
+                  "minOrderAmount": { "type": "number" },
+                  "maxUses": { "type": "integer" },
+                  "validFrom": { "type": "string", "format": "date-time" },
+                  "validTo": { "type": "string", "format": "date-time" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Coupon created" } }
+      }
+    },
+    "/coupons/validate": {
+      "post": {
+        "tags": ["Coupons"],
+        "summary": "Validate coupon for cart total",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["code", "cartTotal"],
+                "properties": {
+                  "code": { "type": "string" },
+                  "cartTotal": { "type": "number" },
+                  "cartHasFarmerProduct": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "{ valid, message?, discount?, type? }" } }
+      }
+    },
+    "/coupons/{id}": {
+      "get": {
+        "tags": ["Coupons"],
+        "summary": "Get coupon",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Coupon" }, "403": { "description": "Farmer: own only" } }
+      },
+      "patch": {
+        "tags": ["Coupons"],
+        "summary": "Update coupon",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": { "type": "string" },
+                  "value": { "type": "number" },
+                  "minOrderAmount": { "type": "number" },
+                  "maxUses": { "type": "integer" },
+                  "validFrom": { "type": "string" },
+                  "validTo": { "type": "string" },
+                  "isActive": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated" } }
+      },
+      "delete": {
+        "tags": ["Coupons"],
+        "summary": "Delete coupon",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "204": { "description": "Deleted" } }
       }
     },
     "/orders": {
       "get": {
         "tags": ["Orders"],
-        "summary": "List Orders",
+        "summary": "List orders (role-filtered)",
         "security": [{ "bearerAuth": [] }],
-        "responses": {
-          "200": { "description": "List of orders" }
-        }
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } },
+          { "name": "status", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "List with meta" } }
       },
       "post": {
         "tags": ["Orders"],
-        "summary": "Place Order",
+        "summary": "Place order from cart",
         "security": [{ "bearerAuth": [] }],
         "requestBody": {
           "required": true,
@@ -118,28 +617,518 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "orderType": { "type": "string", "enum": ["delivery", "pickup", "pos"] },
                   "addressId": { "type": "string" },
                   "paymentMethodId": { "type": "string" },
                   "deliverySlotId": { "type": "string" },
-                  "couponCode": { "type": "string" }
+                  "couponCode": { "type": "string" },
+                  "deliveryDetails": {
+                    "type": "object",
+                    "properties": {
+                      "fullName": { "type": "string" },
+                      "phoneNumber": { "type": "string" },
+                      "addressLine": { "type": "string" },
+                      "city": { "type": "string" },
+                      "state": { "type": "string" },
+                      "pincode": { "type": "string" },
+                      "label": { "type": "string" },
+                      "houseNumber": { "type": "string" },
+                      "landmark": { "type": "string" }
+                    }
+                  }
                 }
               }
             }
           }
         },
+        "responses": { "201": { "description": "Order created" } }
+      }
+    },
+    "/orders/slots": {
+      "get": {
+        "tags": ["Orders"],
+        "summary": "Delivery slots for date",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "date", "in": "query", "schema": { "type": "string", "format": "date" } }],
+        "responses": { "200": { "description": "Slots with availability" } }
+      }
+    },
+    "/orders/{id}": {
+      "get": {
+        "tags": ["Orders"],
+        "summary": "Get order",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Order with items, client, assignment" }, "404": { "description": "Not found" } }
+      },
+      "patch": {
+        "tags": ["Orders"],
+        "summary": "Update order status",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["status"],
+                "properties": {
+                  "status": { "type": "string", "enum": ["pending", "accepted", "dispatched", "out_for_delivery", "delivered", "cancelled"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated order" } }
+      }
+    },
+    "/orders/{id}/assign": {
+      "post": {
+        "tags": ["Orders"],
+        "summary": "Assign delivery partner",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["deliveryPartnerId"],
+                "properties": {
+                  "deliveryPartnerId": { "type": "string" },
+                  "notes": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Assignment" } }
+      }
+    },
+    "/orders/{id}/assignment": {
+      "patch": {
+        "tags": ["Orders"],
+        "summary": "Update assignment (delivery)",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["status"],
+                "properties": {
+                  "status": { "type": "string", "enum": ["accepted", "picked_up", "out_for_delivery", "failed"] },
+                  "notes": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated assignment" } }
+      }
+    },
+    "/orders/{id}/verify-otp": {
+      "post": {
+        "tags": ["Orders"],
+        "summary": "Complete delivery (OTP + proof)",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["otp", "proofOfDeliveryUrl"],
+                "properties": {
+                  "otp": { "type": "string" },
+                  "proofOfDeliveryUrl": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Order delivered" }, "400": { "description": "Invalid or expired OTP" } }
+      }
+    },
+    "/orders/{id}/invoice": {
+      "get": {
+        "tags": ["Orders"],
+        "summary": "Download invoice PDF",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
         "responses": {
-          "201": { "description": "Order created" }
+          "200": { "description": "PDF file" },
+          "400": { "description": "Invoice not ready" },
+          "403": { "description": "Unauthorized" }
         }
+      }
+    },
+    "/returns": {
+      "get": {
+        "tags": ["Returns"],
+        "summary": "List return requests",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "status", "in": "query", "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "List of returns" } }
+      },
+      "post": {
+        "tags": ["Returns"],
+        "summary": "Create return request",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["orderId", "reason"],
+                "properties": {
+                  "orderId": { "type": "string" },
+                  "orderItemId": { "type": "string" },
+                  "reason": { "type": "string" },
+                  "details": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Return request created" } }
+      }
+    },
+    "/returns/{id}": {
+      "patch": {
+        "tags": ["Returns"],
+        "summary": "Update return status",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["status"],
+                "properties": {
+                  "status": { "type": "string", "enum": ["approved", "rejected", "completed"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated" } }
       }
     },
     "/profile/addresses": {
       "get": {
-        "tags": ["Client Profile"],
-        "summary": "Get Saved Addresses",
+        "tags": ["Profile"],
+        "summary": "List addresses",
         "security": [{ "bearerAuth": [] }],
-        "responses": {
-          "200": { "description": "List of addresses" }
-        }
+        "responses": { "200": { "description": "Address list" } }
+      },
+      "post": {
+        "tags": ["Profile"],
+        "summary": "Add address",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["fullName", "phoneNumber", "addressLine", "city", "state", "pincode"],
+                "properties": {
+                  "label": { "type": "string" },
+                  "fullName": { "type": "string" },
+                  "phoneNumber": { "type": "string" },
+                  "addressLine": { "type": "string" },
+                  "houseNumber": { "type": "string" },
+                  "floor": { "type": "string" },
+                  "city": { "type": "string" },
+                  "state": { "type": "string" },
+                  "pincode": { "type": "string" },
+                  "latitude": { "type": "number" },
+                  "longitude": { "type": "number" },
+                  "isDefault": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Address created" } }
+      }
+    },
+    "/profile/addresses/{id}": {
+      "patch": {
+        "tags": ["Profile"],
+        "summary": "Update address",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "label": { "type": "string" },
+                  "fullName": { "type": "string" },
+                  "phoneNumber": { "type": "string" },
+                  "addressLine": { "type": "string" },
+                  "city": { "type": "string" },
+                  "state": { "type": "string" },
+                  "pincode": { "type": "string" },
+                  "isDefault": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated" } }
+      },
+      "delete": {
+        "tags": ["Profile"],
+        "summary": "Delete address",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Deleted" } }
+      }
+    },
+    "/profile/payments": {
+      "get": {
+        "tags": ["Profile"],
+        "summary": "List payment methods",
+        "security": [{ "bearerAuth": [] }],
+        "responses": { "200": { "description": "Payment list" } }
+      },
+      "post": {
+        "tags": ["Profile"],
+        "summary": "Add payment method",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["type"],
+                "properties": {
+                  "type": { "type": "string", "enum": ["card", "upi"] },
+                  "provider": { "type": "string" },
+                  "last4": { "type": "string" },
+                  "upiId": { "type": "string" },
+                  "isDefault": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Payment created" } }
+      }
+    },
+    "/profile/payments/{id}": {
+      "patch": {
+        "tags": ["Profile"],
+        "summary": "Update payment (e.g. default)",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "isDefault": { "type": "boolean" } }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated" } }
+      },
+      "delete": {
+        "tags": ["Profile"],
+        "summary": "Remove payment method",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Deleted" } }
+      }
+    },
+    "/config/fees": {
+      "get": {
+        "tags": ["Config"],
+        "summary": "Get platform fees (public)",
+        "responses": { "200": { "description": "handlingCharge, deliveryCharge, deliveryFreeAboveAmount" } }
+      },
+      "patch": {
+        "tags": ["Config"],
+        "summary": "Update platform fees",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "handlingCharge": { "type": "number" },
+                  "deliveryCharge": { "type": "number" },
+                  "deliveryFreeAboveAmount": { "type": "number" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated fees" } }
+      }
+    },
+    "/config/return-policy": {
+      "get": {
+        "tags": ["Config"],
+        "summary": "Get return policy (public)",
+        "responses": { "200": { "description": "returnWindowHours, defaultReturnable" } }
+      }
+    },
+    "/dashboard/admin/stats": {
+      "get": {
+        "tags": ["Dashboard"],
+        "summary": "Admin stats",
+        "security": [{ "bearerAuth": [] }],
+        "responses": { "200": { "description": "users, clients, orders, products, totalSales, recentOrders" } }
+      }
+    },
+    "/dashboard/farmer/stats": {
+      "get": {
+        "tags": ["Dashboard"],
+        "summary": "Farmer stats",
+        "security": [{ "bearerAuth": [] }],
+        "responses": { "200": { "description": "totalSales, pendingOrders, products, orderCount" } }
+      }
+    },
+    "/upload": {
+      "post": {
+        "tags": ["Upload"],
+        "summary": "Upload image",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["image"],
+                "properties": { "image": { "type": "string", "format": "binary" } }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "{ url, filename }" }, "400": { "description": "No file or invalid type/size" } }
+      }
+    },
+    "/reviews": {
+      "get": {
+        "tags": ["Reviews"],
+        "summary": "List reviews",
+        "parameters": [
+          { "name": "productId", "in": "query", "schema": { "type": "string" } },
+          { "name": "clientId", "in": "query", "schema": { "type": "string" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } }
+        ],
+        "responses": { "200": { "description": "List with meta" } }
+      },
+      "post": {
+        "tags": ["Reviews"],
+        "summary": "Create or upsert review",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["productId", "rating"],
+                "properties": {
+                  "productId": { "type": "string" },
+                  "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+                  "comment": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated" }, "201": { "description": "Created" } }
+      }
+    },
+    "/reviews/{id}": {
+      "get": {
+        "tags": ["Reviews"],
+        "summary": "Get review",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Review" } }
+      },
+      "patch": {
+        "tags": ["Reviews"],
+        "summary": "Update own review",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "rating": { "type": "integer" },
+                  "comment": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated" } }
+      },
+      "delete": {
+        "tags": ["Reviews"],
+        "summary": "Delete own review",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "204": { "description": "Deleted" } }
+      }
+    },
+    "/messages": {
+      "get": {
+        "tags": ["Messages"],
+        "summary": "List conversations or messages",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "name": "withId", "in": "query", "description": "Participant id", "schema": { "type": "string" } },
+          { "name": "withType", "in": "query", "schema": { "type": "string", "enum": ["client", "consumer"] } },
+          { "name": "page", "in": "query", "schema": { "type": "integer" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer" } }
+        ],
+        "responses": { "200": { "description": "Participants or messages with meta" } }
+      },
+      "post": {
+        "tags": ["Messages"],
+        "summary": "Send message",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["receiverId", "text"],
+                "properties": {
+                  "receiverId": { "type": "string" },
+                  "receiverType": { "type": "string", "enum": ["client", "consumer"] },
+                  "text": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Message created" } }
       }
     }
   },
@@ -149,6 +1138,29 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "example": false },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string", "example": "VALIDATION_ERROR" },
+              "message": { "type": "string" },
+              "details": { "type": "array", "items": {} }
+            }
+          }
+        }
+      },
+      "SuccessWithData": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "example": true },
+          "data": {}
+        }
       }
     }
   }

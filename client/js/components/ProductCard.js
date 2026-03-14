@@ -22,7 +22,7 @@ export function createProductCard(product, onAddToCart, onToggleWishlist) {
   const displayPrice = hasVariants ? Math.min(...variants.map((v) => v.price)) : product.price;
   const displayMrp = hasVariants ? Math.min(...variants.map((v) => v.mrp || v.price)) : (product.mrp || product.price);
   const discount = discountPercent(displayPrice, displayMrp);
-  const priceLabel = hasVariants ? `From ₹${displayPrice}` : `₹${product.price}`;
+  const priceLabel = hasVariants ? `From ₹${Number(displayPrice).toFixed(2)}` : `₹${Number(product.price).toFixed(2)}`;
 
   card.innerHTML = `
     <div class="kb-product-image-wrap">
@@ -49,7 +49,7 @@ export function createProductCard(product, onAddToCart, onToggleWishlist) {
       <div class="kb-product-footer">
         <div>
           <span class="kb-product-price card-price-text">${priceLabel}</span>
-          ${displayMrp > displayPrice ? `<span class="text-gray-400 text-xs line-through ml-0.5">₹${displayMrp}</span>` : ''}
+          ${displayMrp > displayPrice ? `<span class="text-gray-400 text-xs line-through ml-0.5">₹${Number(displayMrp).toFixed(2)}</span>` : ''}
         </div>
 
         ${isAvailable ? `
