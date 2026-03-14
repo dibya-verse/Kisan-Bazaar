@@ -13,6 +13,7 @@ router.get('/', authMiddleware, requireRole('admin', 'farmer'), async (req, res,
     const activeOnly = req.query.active === 'true';
     const where = {};
     if (activeOnly) where.isActive = true;
+    if (req.user.role === 'farmer') where.farmerId = req.user.id;
 
     const [list, total] = await Promise.all([
       prisma.coupon.findMany({
@@ -33,6 +34,9 @@ router.get('/:id', authMiddleware, requireRole('admin', 'farmer'), async (req, r
   try {
     const coupon = await prisma.coupon.findUnique({ where: { id: req.params.id } });
     if (!coupon) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Coupon not found', details: [] } });
+    if (req.user.role === 'farmer' && coupon.farmerId !== req.user.id) {
+      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Not allowed to view this coupon', details: [] } });
+    }
     res.json({ success: true, data: coupon });
   } catch (e) {
     next(e);
@@ -118,6 +122,7 @@ router.post('/', authMiddleware, requireRole('admin', 'farmer'), async (req, res
     }
     const from = validFrom ? new Date(validFrom) : new Date();
     const to = validTo ? new Date(validTo) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const farmerId = req.user.role === 'admin' ? (req.body.farmerId || null) : req.user.id;
     const coupon = await prisma.coupon.create({
       data: {
         code: normalizedCode,
@@ -127,6 +132,7 @@ router.post('/', authMiddleware, requireRole('admin', 'farmer'), async (req, res
         maxUses: maxUses != null ? parseInt(maxUses) : null,
         validFrom: from,
         validTo: to,
+        farmerId: farmerId || undefined,
       },
     });
     res.status(201).json({ success: true, data: coupon });
@@ -139,6 +145,9 @@ router.patch('/:id', authMiddleware, requireRole('admin', 'farmer'), async (req,
   try {
     const coupon = await prisma.coupon.findUnique({ where: { id: req.params.id } });
     if (!coupon) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Coupon not found', details: [] } });
+    if (req.user.role === 'farmer' && coupon.farmerId !== req.user.id) {
+      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Not allowed to update this coupon', details: [] } });
+    }
     const { type, value, minOrderAmount, maxUses, validFrom, validTo, isActive } = req.body;
     const updated = await prisma.coupon.update({
       where: { id: req.params.id },
@@ -160,6 +169,11 @@ router.patch('/:id', authMiddleware, requireRole('admin', 'farmer'), async (req,
 
 router.delete('/:id', authMiddleware, requireRole('admin', 'farmer'), async (req, res, next) => {
   try {
+    const coupon = await prisma.coupon.findUnique({ where: { id: req.params.id } });
+    if (!coupon) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Coupon not found', details: [] } });
+    if (req.user.role === 'farmer' && coupon.farmerId !== req.user.id) {
+      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Not allowed to delete this coupon', details: [] } });
+    }
     await prisma.coupon.delete({ where: { id: req.params.id } });
     res.status(204).send();
   } catch (e) {

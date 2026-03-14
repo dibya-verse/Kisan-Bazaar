@@ -39,6 +39,7 @@ model User {
   paymentMethods   PaymentMethod[]
   deliveryAssignments OrderAssignment[] @relation("DeliveryPartnerAssignments")
   returnRequests      ReturnRequest[]
+  coupons             Coupon[]
 }
 
 model Address {
@@ -87,6 +88,7 @@ model Category {
   name        String    @unique
   slug        String    @unique
   description String?
+  imageUrl    String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -185,10 +187,14 @@ model Coupon {
   validFrom      DateTime
   validTo        DateTime
   isActive       Boolean   @default(true)
+  farmerId       String?   // null = platform (admin) voucher; set = farmer voucher
+  farmer         User?     @relation(fields: [farmerId], references: [id], onDelete: Cascade)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
   orders Order[]
+
+  @@index([farmerId])
 }
 
 model Order {
@@ -196,6 +202,8 @@ model Order {
   userId            String
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   status           String   // pending | accepted | dispatched | delivered | cancelled
+  orderType        String   @default("delivery") // delivery | pickup | pos
+
   total            Float
   mrpTotal         Float?   // sum of MRPs for discount calculation
   handlingCharge   Float?   @default(0)

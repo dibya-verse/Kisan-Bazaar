@@ -1,12 +1,19 @@
 # KisanBazaar
 
-Farm-to-table marketplace connecting farmers and consumers. Full-stack web application with Express.js backend and Vite + Tailwind frontend.
+Farm-to-table marketplace connecting farmers and consumers. Full-stack web application with Express.js backend, **client** (consumer SPA), and **admin** (admin + farmer + delivery) SPA.
 
 ## Tech Stack
 
 - **Backend:** Node.js, Express.js, Prisma, SQLite
-- **Frontend:** Vite, Tailwind CSS, vanilla JavaScript (ES modules)
+- **Client:** Vite, Tailwind CSS, vanilla JavaScript (consumer: browse, cart, orders, profile)
+- **Admin:** Vite, Tailwind (admin dashboard, farmer dashboard, delivery portal)
 - **Auth:** JWT, bcrypt
+
+## Project Structure
+
+- **`client/`** — Consumer SPA (no search/cart in nav for other roles; partners use admin). Routes: `#/`, `#/browse`, `#/cart`, `#/orders`, `#/profile`, `#/login-consumer`, `#/register-consumer`.
+- **`admin/`** — Admin, farmer, and delivery in one app. Nav: Login + Signup only (no search bar, delivery selector, or cart). Routes: `#/login-partner`, `#/admin`, `#/farmer`, `#/delivery`.
+- **`backend/`** — Express API, Prisma schema, central config. All API endpoint paths are centralized in client and admin `config.js` for easier maintenance.
 
 ## Quick Start (Local)
 
@@ -16,40 +23,75 @@ Farm-to-table marketplace connecting farmers and consumers. Full-stack web appli
 cd backend
 cp .env.example .env
 npm install
-npx prisma migrate dev
-npm run db:seed
+npx prisma migrate deploy
+node prisma/seed.js
 npm run dev
 ```
 
-API runs at http://localhost:3000. Health: http://localhost:3000/health. **API docs (Swagger):** http://localhost:3000/api-docs
+API: http://localhost:3000. Health: http://localhost:3000/health. API docs: http://localhost:3000/api-docs.
 
-If you see **Port 3000 in use**, the backend will try 3001, 3002, etc. To free 3000: `lsof -ti:3000 | xargs kill -9` (macOS/Linux).
-
-### Frontend
-
-Using Vite (recommended):
+### Client (Consumer)
 
 ```bash
-cd frontend
+cd client
 npm install
 npm run dev
 ```
 
-Open http://localhost:8080. All views are under hash routes: `#/` (home), `#/login`, `#/browse`, `#/cart`, `#/orders`, `#/farmer`, `#/delivery`, `#/admin`, `#/profile`. Vite proxies `/api` to the backend. To point at another API, set `VITE_API_URL` in `.env` and restart.
+Open http://localhost:8080. Consumer-only: browse, cart, orders, profile. Logged-in farmers/delivery/admins are redirected to the admin app.
 
-Current role routes:
+### Admin (Admin + Farmer + Delivery)
 
-- Consumer: `#/browse`, `#/cart`, `#/orders`, `#/profile`
-- Farmer: `#/farmer`, `#/profile`
-- Delivery: `#/delivery`, `#/profile`
-- Admin: `#/admin`, `#/delivery`, `#/profile`
+```bash
+cd admin
+npm install
+npm run dev
+```
 
-### Seed Users
+Open http://localhost:8081. Login / Signup in nav only. After login: Admin → Dashboard; Farmer → Farmer Dashboard; Delivery → Delivery Portal.
 
+## Seed images
+
+Category and product images are stored under `backend/upload/` and served at `/upload/`. Each product has its **own image** (e.g. onion, tomato, mango) so listings look proper, not generic. From repo root:
+
+```bash
+node backend/scripts/download-seed-images.js
+```
+
+This downloads category banners to `upload/categories/` and one image per product to `upload/products/{category}-{index}.jpg`. Then run the seed (from the backend directory) so the DB uses these local paths:
+
+```bash
+cd backend && node prisma/seed.js
+```
+
+You can run the download script after seed as well; seed always points products to `/upload/products/{slug}-{index}.jpg`.
+
+## Seed Users
+
+- **Admin:** admin@kisanbazaar.com / password123
 - **Farmer:** farmer@kisanbazaar.com / password123
 - **Consumer:** consumer@kisanbazaar.com / password123
+- **Delivery:** delivery@kisanbazaar.com / password123
 
 Coupon codes: `SAVE10` (10% off), `FLAT50` (₹50 off, min order ₹200).
+
+**Farmer-direct catalog:** Seed creates 6 categories—Vegetables, Fruits, Grains & Pulses, Dairy, Organic & Natural, Herbs & Spices—with **15+ products per category**. All use local image paths (`/upload/`); run `node backend/scripts/download-seed-images.js` before seeding to fetch category and product images.
+
+## Features
+
+- **Order types:** Delivery (address + slot), Store Pickup, POS (in-store). Backend supports `orderType`: `delivery` | `pickup` | `pos`.
+- **Delivery assignment:** Assign delivery partner when order is pending, accepted, or dispatched. Workflow: accept → assign → dispatch → deliver (OTP verification).
+- **Consumer browse:** Categories from API with real images; no “All” category option.
+
+## Stop ports (free 3000, 8080, 8081)
+
+To kill processes using backend/client/admin ports:
+
+```bash
+./scripts/stop-ports.sh
+```
+
+Or manually: `lsof -ti:3000 | xargs kill -9` (repeat for 8080, 8081).
 
 ## Docker
 
@@ -57,35 +99,19 @@ Coupon codes: `SAVE10` (10% off), `FLAT50` (₹50 off, min order ₹200).
 docker-compose up --build
 ```
 
-- Frontend: http://localhost:8080
-- Backend API: http://localhost:3000
+- **Client:** http://localhost:8080
+- **Admin:** http://localhost:8081
+- **Backend API:** http://localhost:3000
 
-On first run, apply migrations and optionally seed the DB:
+First run:
 
 ```bash
 docker-compose exec backend npx prisma migrate deploy
 docker-compose exec backend node prisma/seed.js
 ```
 
-For Docker, the frontend is built with Vite; the image uses `VITE_API_URL=http://localhost:3000/api/v1` so the browser can call the backend. Override with build arg if needed: `docker build --build-arg VITE_API_URL=https://api.example.com/api/v1 -t kisanbazaar-frontend .`
+Backend CORS allows origins from `FRONTEND_URLS` (in `.env` or docker-compose). Defaults in dev include `http://localhost:8080`, `http://localhost:8081`, and common Vite ports. Set `FRONTEND_URLS` when using custom origins.
 
 ## API Base URL
 
-Frontend uses `VITE_API_URL` (default `/api/v1`). With `npm run dev`, Vite proxies `/api` to the backend. For production or static hosting, set `VITE_API_URL` to the full API base. Configure CORS in the backend (`.env` `FRONTEND_URL`) when the frontend is on another origin.
-
-## Project Structure
-
-- `backend/` — Express API, Prisma schema, routes (auth, products, cart, coupons, orders, reviews, messages, dashboard, returns)
-- `backend/src/utils/http.js` — shared async route wrapper + standardized API error helpers
-- `frontend/` — Single-page app: one `index.html`, hash routing (`#/`, `#/login`, `#/browse`, `#/cart`, `#/orders`, `#/farmer`, `#/delivery`, `#/admin`, `#/profile`), `js/main.js` (router + nav), `js/views/*.js`, `js/api.js`, `js/modal.js`, `css/main.css`
-- `frontend/js/hooks/session.js` — shared auth/role guard helper
-- `frontend/js/hooks/asyncAction.js` — shared async action + toast error helper
-- `docker-compose.yml` — Backend + frontend containers
-
-## Refactor + Next Steps
-
-Engineering refactor summary and page/function roadmap is documented in [docs/REFACTOR_AND_NEXT_STEPS.md](docs/REFACTOR_AND_NEXT_STEPS.md).
-
-## School Project
-
-KisanBazaar is a school project demonstrating full CRUD, JWT auth, cart, orders, coupons, and a clean frontend/backend split with Docker.
+Client and admin use `VITE_API_URL` (default `/api/v1`). With `npm run dev`, Vite proxies `/api` to the backend. For production, set `VITE_API_URL` to the full API base and allow origins in backend `FRONTEND_URLS`.

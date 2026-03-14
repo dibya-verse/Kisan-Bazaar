@@ -119,10 +119,12 @@ function getItemStock(item) {
 }
 
 router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (req, res) => {
-    const { couponCode, addressId, paymentMethodId, deliverySlotId } = req.body || {};
+    const { couponCode, addressId, paymentMethodId, deliverySlotId, orderType: rawOrderType } = req.body || {};
+    const orderType = ['delivery', 'pickup', 'pos'].includes(rawOrderType) ? rawOrderType : 'delivery';
+
     let shippingAddressId = null;
     let orderPaymentMethodId = null;
-    if (addressId) {
+    if (orderType === 'delivery' && addressId) {
       const addr = await prisma.address.findFirst({ where: { id: addressId, userId: req.user.id } });
       if (!addr) {
         return validationError(res, 'Invalid or unauthorized delivery address');
@@ -138,7 +140,7 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
     }
 
     let orderDeliverySlotId = null;
-    if (deliverySlotId) {
+    if (orderType === 'delivery' && deliverySlotId) {
       const slot = await prisma.deliverySlot.findUnique({ where: { id: deliverySlotId } });
       if (!slot || !slot.isActive) {
         return validationError(res, 'Invalid delivery slot');
@@ -147,6 +149,9 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
         return validationError(res, 'Selected delivery slot is full');
       }
       orderDeliverySlotId = slot.id;
+    }
+    if (orderType === 'delivery' && !shippingAddressId) {
+      return validationError(res, 'Delivery address is required for delivery orders');
     }
 
     const cart = await prisma.cart.findUnique({
@@ -167,22 +172,21 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
       const now = new Date();
       if (coupon && now >= coupon.validFrom && now <= coupon.validTo && (coupon.maxUses == null || coupon.usedCount < coupon.maxUses)) {
         if (coupon.minOrderAmount == null || subtotalForCoupon >= coupon.minOrderAmount) {
-          if (coupon.type === 'percentage') {
-            discountAmount = Math.min((subtotalForCoupon * coupon.value) / 100, subtotalForCoupon);
-          } else {
-            discountAmount = Math.min(coupon.value, subtotalForCoupon);
+          const cartHasFarmerProduct = !coupon.farmerId || cart.items.some((i) => i.product && i.product.farmerId === coupon.farmerId);
+          if (cartHasFarmerProduct) {
+            if (coupon.type === 'percentage') {
+              discountAmount = Math.min((subtotalForCoupon * coupon.value) / 100, subtotalForCoupon);
+            } else {
+              discountAmount = Math.min(coupon.value, subtotalForCoupon);
+            }
+            appliedCouponId = coupon.id;
           }
-          appliedCouponId = coupon.id;
-          await prisma.coupon.update({
-            where: { id: coupon.id },
-            data: { usedCount: coupon.usedCount + 1 },
-          });
         }
       }
     }
 
     const handlingCharge = cart.items.length > 0 ? 5 : 0;
-    const deliveryCharge = (subtotalForCoupon > 0 && subtotalForCoupon < 500) ? 15 : 0;
+    const deliveryCharge = orderType === 'delivery' && subtotalForCoupon > 0 && subtotalForCoupon < 500 ? 15 : 0;
     let total = subtotalForCoupon - discountAmount + handlingCharge + deliveryCharge;
     if (total < 0) total = 0;
 
@@ -224,6 +228,7 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
         data: {
           userId: req.user.id,
           status: 'pending',
+          orderType,
           total,
           mrpTotal,
           handlingCharge,
@@ -256,6 +261,12 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
       }
       await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
       await tx.cart.update({ where: { id: cart.id }, data: { couponCode: null } });
+      if (appliedCouponId) {
+        await tx.coupon.update({
+          where: { id: appliedCouponId },
+          data: { usedCount: { increment: 1 } },
+        });
+      }
       return o;
     });
 
@@ -297,8 +308,8 @@ router.post('/:id/assign', authMiddleware, requireRole('farmer', 'admin'), async
       }
     }
 
-    if (!['accepted', 'dispatched'].includes(order.status)) {
-      return validationError(res, 'Order must be accepted or dispatched before assignment');
+    if (!['pending', 'accepted', 'dispatched'].includes(order.status)) {
+      return validationError(res, 'Order must be pending, accepted or dispatched before assignment');
     }
 
     const deliveryPartner = await prisma.user.findFirst({

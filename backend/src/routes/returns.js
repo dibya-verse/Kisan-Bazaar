@@ -136,22 +136,48 @@ router.patch('/:id', authMiddleware, requireRole('admin', 'farmer'), asyncHandle
     }
   }
 
-  const updated = await prisma.returnRequest.update({
-    where: { id: req.params.id },
-    data: { status },
-    include: {
-      user: { select: { id: true, firstName: true, lastName: true, phone: true } },
-      order: { select: { id: true, status: true } },
-      orderItem: {
-        select: {
-          id: true,
-          quantity: true,
-          price: true,
-          product: { select: { id: true, name: true } },
-          variant: { select: { id: true, unit: true } },
+  const updated = await prisma.$transaction(async (tx) => {
+    const updatedReturn = await tx.returnRequest.update({
+      where: { id: req.params.id },
+      data: { status },
+      include: {
+        user: { select: { id: true, firstName: true, lastName: true, phone: true } },
+        order: { select: { id: true, status: true } },
+        orderItem: {
+          select: {
+            id: true,
+            quantity: true,
+            price: true,
+            productId: true,
+            variantId: true,
+            product: { select: { id: true, name: true } },
+            variant: { select: { id: true, unit: true } },
+          },
         },
       },
-    },
+    });
+
+    if (status === 'completed') {
+      const itemsToRestore = existing.orderItemId
+        ? [existing.order.items.find((i) => i.id === existing.orderItemId)].filter(Boolean)
+        : existing.order.items;
+      for (const item of itemsToRestore) {
+        if (!item) continue;
+        if (item.variantId) {
+          await tx.productVariant.update({
+            where: { id: item.variantId },
+            data: { stock: { increment: item.quantity } },
+          });
+        } else {
+          await tx.product.update({
+            where: { id: item.productId },
+            data: { stock: { increment: item.quantity } },
+          });
+        }
+      }
+    }
+
+    return updatedReturn;
   });
 
   res.json({ success: true, data: updated });
