@@ -20,7 +20,7 @@ export const AppConfig = {
       SEND_OTP: "/auth/send-otp",
       VERIFY_OTP: "/auth/verify-otp",
     },
-    CATEGORIES: { BASE: "/categories" },
+    CATEGORIES: { BASE: "/categories", BY_ID: (id) => `/categories/${id}` },
     PRODUCTS: { BASE: "/products" },
     CART: { BASE: "/cart", ITEMS: "/cart/items" },
     COUPONS: {

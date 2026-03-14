@@ -2,6 +2,26 @@ import { icons } from '../../utils/icons.js';
 
 // Contains templates that might be specific to admin dashboard parts (though currently most are in renderers.js)
 // So we can stick static things here if needed.
+export function getCategoryFormTemplate(category = null) {
+  const isEdit = !!category;
+  return `
+    <form id="admin-category-form" class="space-y-4 text-left">
+      <div>
+        <label class="block text-xs font-black text-gray-500 uppercase tracking-widest mb-1">Name</label>
+        <input type="text" name="name" value="${(category && category.name) || ''}" placeholder="e.g. Vegetables" class="w-full border border-gray-200 rounded-xl px-4 py-2.5 font-bold text-sm" required />
+      </div>
+      <div>
+        <label class="block text-xs font-black text-gray-500 uppercase tracking-widest mb-1">Slug</label>
+        <input type="text" name="slug" value="${(category && category.slug) || ''}" placeholder="e.g. vegetables" class="w-full border border-gray-200 rounded-xl px-4 py-2.5 font-bold text-sm" required ${isEdit ? 'readonly' : ''} />
+      </div>
+      <div>
+        <label class="block text-xs font-black text-gray-500 uppercase tracking-widest mb-1">Description (optional)</label>
+        <textarea name="description" rows="2" placeholder="Short description" class="w-full border border-gray-200 rounded-xl px-4 py-2.5 font-bold text-sm">${(category && category.description) || ''}</textarea>
+      </div>
+    </form>
+  `;
+}
+
 export function getNoUnassignedQueueTemplate() {
     return '<tr><td class="py-4 px-3 text-xs text-gray-400 font-bold uppercase tracking-widest" colspan="3">No unassigned deliveries</td></tr>';
 }

@@ -6,6 +6,7 @@ import { openLoginOtpModal } from './loginOtpModal.js';
 import { getGuestCart, updateGuestItemQuantity, removeGuestItem, syncGuestCartToServer } from '../../utils/guestCart.js';
 
 import { renderCartDrawerLayout, renderCartItems } from './cartLayout.js';
+import { getCartCouponApplyTemplate, getCartCouponAppliedTemplate } from './cartTemplates.js';
 
 let cart = null;
 let isOpen = false;
@@ -47,6 +48,8 @@ export function initCartDrawerController() {
       }
     }
 
+    // After login, cart is refreshed; open checkout with current cart
+    await refreshCartDrawer();
     await openCheckoutModal({
       cart,
       onPlaced: async () => {
@@ -123,26 +126,113 @@ function renderItems() {
 
   if (!cart || !cart.items || cart.items.length === 0) {
     empty.classList.remove('hidden');
+    updateCouponSection();
     return;
   }
   empty.classList.add('hidden');
 
   renderCartItems(list, cart.items);
+  updateCouponSection();
+}
+
+function updateCouponSection() {
+  const section = document.getElementById('cart-coupon-section');
+  if (!section) return;
+
+  const hasItems = cart?.items?.length > 0;
+  if (!api.isLoggedIn() || !hasItems) {
+    section.classList.add('hidden');
+    section.innerHTML = '';
+    return;
+  }
+
+  section.classList.remove('hidden');
+  const hasCoupon = cart?.couponCode && String(cart.couponCode).trim().length > 0;
+
+  if (hasCoupon) {
+    section.innerHTML = `<div class="mb-2"><span class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Have a coupon?</span></div>` + getCartCouponAppliedTemplate(cart.couponCode);
+    section.querySelector('#cart-coupon-remove')?.addEventListener('click', async () => {
+      try {
+        await api.cart.update({ couponCode: null });
+        await refreshCartDrawer();
+        showToast('Coupon removed');
+      } catch (e) {
+        showToast(e.message || 'Failed to remove coupon', 'error');
+      }
+    });
+  } else {
+    section.innerHTML = `<div class="mb-2"><span class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Have a coupon?</span></div>` + getCartCouponApplyTemplate();
+    const input = section.querySelector('#cart-coupon-input');
+    const msgEl = section.querySelector('#cart-coupon-message');
+    section.querySelector('#cart-coupon-apply')?.addEventListener('click', async () => {
+      const code = input?.value?.trim();
+      if (!code) {
+        if (msgEl) { msgEl.textContent = 'Enter a coupon code'; msgEl.classList.remove('hidden'); }
+        return;
+      }
+      const itemTotal = cart?.billDetails?.itemTotal ?? cart?.totalAmount ?? 0;
+      try {
+        const res = await api.coupons.validate(code, itemTotal);
+        const data = res?.data ?? res;
+        if (!data.valid) {
+          if (msgEl) { msgEl.textContent = data.message || 'Invalid coupon'; msgEl.classList.remove('hidden'); }
+          return;
+        }
+        if (msgEl) msgEl.classList.add('hidden');
+        await api.cart.update({ couponCode: code.toUpperCase() });
+        await refreshCartDrawer();
+        showToast(data.message || 'Coupon applied');
+      } catch (e) {
+        if (msgEl) { msgEl.textContent = e.message || 'Could not apply coupon'; msgEl.classList.remove('hidden'); }
+      }
+    });
+  }
 }
 
 function updateTally() {
   const bill = cart?.billDetails || {};
-  
+  const mrp = Number(bill.mrpTotal) || 0;
+  const productDiscount = Number(bill.productDiscount) || 0;
+  const couponDiscount = Number(bill.couponDiscount) || 0;
+  const itemTotal = Number(bill.itemTotal) || 0;
+  const handling = Number(bill.handlingCharge) ?? 5;
+  const delivery = Number(bill.deliveryCharge) ?? 0;
+  const total = Number(bill.billTotal) || 0;
+  const totalSaved = productDiscount + couponDiscount;
+
   const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-  setVal('bill-mrp', `₹${bill.mrpTotal || 0}`);
-  setVal('bill-discount', `−₹${bill.productDiscount || 0}`);
-  setVal('bill-subtotal', `₹${bill.itemTotal || 0}`);
-  setVal('bill-handling', `₹${bill.handlingCharge || 0}`);
-  
+  setVal('bill-mrp', `₹${mrp.toFixed(2)}`);
+  setVal('bill-subtotal', `₹${itemTotal.toFixed(2)}`);
+  setVal('bill-handling', `₹${handling.toFixed(2)}`);
+  setVal('bill-total', `₹${total.toFixed(2)}`);
+  setVal('footer-total', `₹${total.toFixed(2)}`);
+
+  const savedRow = document.getElementById('bill-saved-row');
+  const savedEl = document.getElementById('bill-saved');
+  if (savedRow && savedEl) {
+    if (totalSaved > 0) {
+      savedRow.classList.remove('hidden');
+      savedEl.textContent = `₹${totalSaved.toFixed(2)}`;
+    } else {
+      savedRow.classList.add('hidden');
+    }
+  }
+
+  const couponRow = document.getElementById('bill-coupon-row');
+  const couponEl = document.getElementById('bill-coupon');
+  if (couponRow && couponEl) {
+    if (couponDiscount > 0) {
+      couponRow.classList.remove('hidden');
+      couponEl.textContent = `−₹${couponDiscount.toFixed(2)}`;
+    } else {
+      couponRow.classList.add('hidden');
+    }
+  }
+
   const delEl = document.getElementById('bill-delivery');
   if (delEl) {
-    if (bill.deliveryCharge > 0) {
-      delEl.textContent = `₹${bill.deliveryCharge}`;
+    if (delivery > 0) {
+      delEl.textContent = `₹${delivery.toFixed(2)}`;
       delEl.classList.remove('text-green-600', 'font-black');
       delEl.classList.add('text-gray-900');
     } else {
@@ -152,17 +242,14 @@ function updateTally() {
     }
   }
 
-  setVal('bill-total', `₹${bill.billTotal || 0}`);
-  setVal('footer-total', `₹${bill.billTotal || 0}`);
-
   // Global header sync
   const navCount = document.getElementById('nav-cart-count');
   const navPrice = document.getElementById('nav-cart-price');
   if (navCount) {
-    const n = cart?.items?.reduce((s, i) => s + i.quantity, 0) || 0;
+    const n = cart?.items?.reduce((s, i) => s + (i.quantity || 0), 0) || 0;
     navCount.textContent = `${n} Item${n !== 1 ? 's' : ''}`;
   }
-  if (navPrice) navPrice.textContent = `₹${bill.itemTotal || 0}`;
+  if (navPrice) navPrice.textContent = `₹${itemTotal.toFixed(2)}`;
 }
 
 // Global hook for inline handlers

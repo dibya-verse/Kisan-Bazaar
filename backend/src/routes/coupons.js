@@ -77,6 +77,13 @@ router.post('/validate', async (req, res, next) => {
         },
       });
     }
+    // Farmer-level coupon: if client sends cartHasFarmerProduct === false, voucher does not apply
+    if (coupon.farmerId && req.body.cartHasFarmerProduct === false) {
+      return res.json({
+        success: true,
+        data: { valid: false, message: 'This voucher applies only to products from the issuing farmer', discount: 0 },
+      });
+    }
     let discount = 0;
     if (coupon.type === 'percentage') {
       discount = Math.min((total * coupon.value) / 100, total);

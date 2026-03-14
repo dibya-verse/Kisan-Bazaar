@@ -15,15 +15,10 @@ function isOtpExpired(otpExpiresAt) {
 
 router.post('/check-user', async (req, res, next) => {
   try {
-    const { email } = req.body;
-    if (!email) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Identifier required' } });
+    const identifier = (req.body.email || req.body.phone || req.body.identifier || '').toString().trim();
+    if (!identifier) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Identifier required' } });
 
-    const isEmail = EMAIL_REGEX.test(email);
-    const user = await prisma.user.findUnique({
-      where: isEmail ? { email } : { phone: email },
-      select: { firstName: true, role: true, isVerified: true, email: true, phone: true }
-    });
-
+    const user = await findUserByIdentifier(identifier);
     if (!user) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found' } });
 
     res.json({
@@ -120,16 +115,28 @@ router.post('/register', async (req, res, next) => {
   }
 });
 
+async function findUserByIdentifier(identifier) {
+  const isEmail = EMAIL_REGEX.test(identifier);
+  if (isEmail) return prisma.user.findUnique({ where: { email: identifier } });
+  const digits = identifier.replace(/\D/g, '');
+  if (digits.length === 0) return null;
+  const candidates = [identifier];
+  if (digits.length === 10 && digits.startsWith('9')) candidates.push('+91' + digits);
+  if (digits.length === 9) candidates.push('+91' + digits + '0');
+  for (const p of candidates) {
+    const user = await prisma.user.findFirst({ where: { phone: p } });
+    if (user) return user;
+  }
+  return null;
+}
+
 router.post('/send-otp', async (req, res, next) => {
   try {
-    const { email } = req.body;
-    if (!email) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Identifier required' } });
+    const identifier = (req.body.email || req.body.phone || req.body.identifier || '').toString().trim();
+    if (!identifier) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Email or phone required', details: [] } });
 
-    const isEmail = EMAIL_REGEX.test(email);
-    const user = await prisma.user.findUnique({ 
-      where: isEmail ? { email } : { phone: email } 
-    });
-    if (!user) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found' } });
+    const user = await findUserByIdentifier(identifier);
+    if (!user) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found', details: [] } });
 
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
     const otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
@@ -139,7 +146,7 @@ router.post('/send-otp', async (req, res, next) => {
       data: { otp, otpExpiresAt },
     });
 
-    console.log(`[AUTH] New OTP generated for ${email}`);
+    console.log(`[AUTH] OTP generated for ${identifier} → ${otp}`);
 
     res.json({ success: true, message: 'OTP sent successfully' });
   } catch (e) {
@@ -211,18 +218,16 @@ router.post('/login', async (req, res, next) => {
 
 router.post('/login-otp', async (req, res, next) => {
   try {
-    const { email, otp } = req.body;
-    if (!email || !otp) {
+    const identifier = (req.body.email || req.body.phone || req.body.identifier || '').toString().trim();
+    const otp = req.body.otp != null ? String(req.body.otp).trim() : '';
+    if (!identifier || !otp) {
       return res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Identifier and OTP required', details: [] },
       });
     }
 
-    const isEmail = EMAIL_REGEX.test(email);
-    const user = await prisma.user.findUnique({ 
-      where: isEmail ? { email } : { phone: email } 
-    });
+    const user = await findUserByIdentifier(identifier);
     if (!user) {
       return res.status(404).json({
         success: false,
@@ -233,7 +238,7 @@ router.post('/login-otp', async (req, res, next) => {
     if (user.otp !== otp || isOtpExpired(user.otpExpiresAt)) {
       return res.status(401).json({
         success: false,
-        error: { code: 'INVALID_OTP', message: 'Invalid or expired OTP', details: [] },
+        error: { code: 'INVALID_OTP', message: 'Invalid or expired OTP. Request a new code with Resend OTP.', details: [] },
       });
     }
 

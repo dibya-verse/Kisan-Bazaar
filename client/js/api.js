@@ -85,13 +85,19 @@ export const api = {
 api.auth = {
   register: (body) => api.post(EP.AUTH.REGISTER, body),
   login: (body) => api.post(EP.AUTH.LOGIN, body),
-  loginOtp: (email, otp) => api.post(EP.AUTH.LOGIN_OTP, { email, otp }),
+  loginOtp: (identifier, otp) => {
+    const body = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier) ? { email: identifier, otp } : { email: identifier, phone: identifier, otp };
+    return api.post(EP.AUTH.LOGIN_OTP, body);
+  },
   checkUser: (email) => api.post(EP.AUTH.CHECK_USER, { email }),
   me: () => api.get(EP.AUTH.ME),
   forgotPassword: (email) => api.post(EP.AUTH.FORGOT_PASSWORD, { email }),
   resetPassword: (body) => api.post(EP.AUTH.RESET_PASSWORD, body),
   changePassword: (body) => api.post(EP.AUTH.CHANGE_PASSWORD, body),
-  sendOtp: (email) => api.post(EP.AUTH.SEND_OTP, { email }),
+  sendOtp: (identifier) => {
+    const body = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier) ? { email: identifier } : { email: identifier, phone: identifier };
+    return api.post(EP.AUTH.SEND_OTP, body);
+  },
   verifyOtp: (email, otp) => api.post(EP.AUTH.VERIFY_OTP, { email, otp }),
 };
 

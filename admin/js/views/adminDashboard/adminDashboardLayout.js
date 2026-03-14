@@ -118,7 +118,7 @@ export function getAdminDashboardLayout() {
                 <div class="bg-white p-8 rounded-[2.5rem] border border-gray-100 shadow-sm">
                     <div class="flex justify-between items-center mb-8">
                         <h3 class="text-xl font-black text-gray-900 tracking-tight">Catalog Categories</h3>
-                        <button class="bg-gray-900 text-white px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Manage</button>
+                        <button type="button" id="admin-categories-manage" class="bg-gray-900 text-white px-6 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Manage</button>
                     </div>
                     <div class="grid grid-cols-2 gap-4" id="categories-grid"></div>
                 </div>

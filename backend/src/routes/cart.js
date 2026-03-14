@@ -36,6 +36,7 @@ router.get('/', authMiddleware, asyncHandler(async (req, res) => {
     const handlingCharge = cart.items.length > 0 ? 5 : 0;
     const deliveryCharge = (itemTotal > 0 && itemTotal < 500) ? 15 : 0;
     
+    // Coupon: global (farmerId null) applies to full cart; farmer-level applies only if cart has that farmer's products
     let couponDiscount = 0;
     if (cart.couponCode) {
       const coupon = await prisma.coupon.findUnique({
@@ -43,7 +44,10 @@ router.get('/', authMiddleware, asyncHandler(async (req, res) => {
       });
       if (coupon) {
         const now = new Date();
-        if (now >= coupon.validFrom && now <= coupon.validTo && (!coupon.minOrderAmount || itemTotal >= coupon.minOrderAmount)) {
+        const validPeriod = now >= coupon.validFrom && now <= coupon.validTo;
+        const minOk = !coupon.minOrderAmount || itemTotal >= coupon.minOrderAmount;
+        const cartHasFarmerProduct = !coupon.farmerId || cart.items.some((i) => i.product && i.product.farmerId === coupon.farmerId);
+        if (validPeriod && minOk && cartHasFarmerProduct) {
           if (coupon.type === 'percentage') {
             couponDiscount = Math.min((itemTotal * coupon.value) / 100, itemTotal);
           } else {

@@ -124,7 +124,8 @@ function bindLoginFlow(container) {
       showToast('OTP sent to ' + currentEmail);
       authOtpInputs[0]?.focus();
     } catch (e) {
-      showToast(e.message, 'error');
+      showToast(e.message || 'Failed to send OTP', 'error');
+    } finally {
       btnSendLoginOtp.disabled = false;
     }
   });

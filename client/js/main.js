@@ -146,7 +146,7 @@ async function run() {
   }
 
   const nav = document.getElementById('app-nav');
-  if (nav) renderNav(nav, { path: pathKey, user });
+  if (nav) renderNav(nav, { path: pathKey, user, params });
   
   const render = ROUTES[pathKey] || (pathKey ? renderNotFound : ROUTES['/']);
   document.title = TITLES[pathKey] || 'KisanBazaar — Marketplace';
@@ -174,7 +174,7 @@ async function run() {
   const unmount = await render(contentEl, ctx);
   if (typeof unmount === 'function') currentUnmount = unmount;
   
-  renderNav(navEl, { path: pathKey, user });
+  renderNav(navEl, { path: pathKey, user, params });
 }
 
 window.addEventListener('hashchange', () => {

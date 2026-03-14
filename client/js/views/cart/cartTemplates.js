@@ -33,34 +33,43 @@ export function getCartDrawerTemplate() {
           <!-- Items injected here -->
         </div>
 
+        <!-- Coupon: shown when logged in; content swapped by controller -->
+        <div id="cart-coupon-section" class="hidden">
+          <!-- Filled by controller: apply box or applied + remove -->
+        </div>
+
         <div id="cart-drawer-bill" class="bg-white rounded-[2rem] border border-gray-100 p-6 space-y-4">
-          <h3 class="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em]">Bill Details</h3>
+          <h3 class="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] mb-1">Bill details</h3>
           
-          <div class="space-y-3">
-            <div class="flex justify-between items-center text-[11px] font-bold text-gray-500 uppercase tracking-tight">
-              <span>MRP Total</span>
-              <span id="bill-mrp" class="line-through">₹0</span>
+          <div class="space-y-3 text-[11px]">
+            <div class="flex justify-between items-center font-bold text-gray-600 uppercase tracking-tight">
+              <span>MRP total</span>
+              <span id="bill-mrp" class="text-gray-500">₹0</span>
             </div>
-            <div class="flex justify-between items-center text-[11px] font-bold text-green-600 uppercase tracking-tight">
-              <span>Product Discount</span>
-              <span id="bill-discount">−₹0</span>
+            <div id="bill-saved-row" class="flex justify-between items-center font-bold text-green-600 uppercase tracking-tight hidden">
+              <span>Saved</span>
+              <span id="bill-saved">₹0</span>
             </div>
-            <div class="flex justify-between items-center text-[11px] font-black text-gray-900 uppercase tracking-tight pt-1 border-t border-gray-50">
-              <span>Item Total</span>
+            <div class="flex justify-between items-center font-black text-gray-900 uppercase tracking-tight pt-1 border-t border-gray-100">
+              <span>Items total</span>
               <span id="bill-subtotal">₹0</span>
             </div>
-            <div class="flex justify-between items-center text-[11px] font-bold text-gray-500 uppercase tracking-tight">
-              <span class="flex items-center gap-1.5">Handling charge <span class="bg-gray-100 text-[8px] px-1.5 py-0.5 rounded uppercase font-black">Fixed</span></span>
-              <span id="bill-handling">₹8</span>
+            <div id="bill-coupon-row" class="flex justify-between items-center font-bold text-green-600 uppercase tracking-tight hidden">
+              <span>Coupon discount</span>
+              <span id="bill-coupon">−₹0</span>
             </div>
-            <div class="flex justify-between items-center text-[11px] font-bold text-gray-500 uppercase tracking-tight">
+            <div class="flex justify-between items-center font-bold text-gray-500 uppercase tracking-tight">
+              <span class="flex items-center gap-1.5">Handling charge <span class="bg-gray-100 text-[8px] px-1.5 py-0.5 rounded uppercase font-black">Fixed</span></span>
+              <span id="bill-handling">₹0</span>
+            </div>
+            <div class="flex justify-between items-center font-bold text-gray-500 uppercase tracking-tight">
               <span>Delivery charges</span>
               <span id="bill-delivery" class="text-green-600 font-black">FREE</span>
             </div>
           </div>
 
-          <div class="flex justify-between items-center pt-5 border-t border-green-100 font-black text-gray-900 text-base">
-            <span class="tracking-tight">Bill total</span>
+          <div class="flex justify-between items-center pt-4 mt-2 border-t-2 border-gray-100 font-black text-gray-900 text-base">
+            <span class="tracking-tight uppercase text-[11px]">Grand total</span>
             <span id="bill-total">₹0</span>
           </div>
         </div>
@@ -89,6 +98,30 @@ export function getCartDrawerTemplate() {
         <button id="cart-drawer-browse" class="bg-gray-900 text-white px-10 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-black hover:-translate-y-1 transition-all border-none shadow-xl">Start Shopping</button>
         </div>
       </div>
+    </div>
+  `;
+}
+
+/** Coupon apply box (no coupon applied yet) */
+export function getCartCouponApplyTemplate() {
+  return `
+    <div class="flex gap-2 items-stretch">
+      <input type="text" id="cart-coupon-input" placeholder="Coupon code" class="flex-1 border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-bold uppercase tracking-wide placeholder:normal-case placeholder:font-normal placeholder:text-gray-400 focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none" maxlength="20" />
+      <button type="button" id="cart-coupon-apply" class="bg-gray-900 text-white px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-black transition-all border-none cursor-pointer whitespace-nowrap">Apply</button>
+    </div>
+    <p id="cart-coupon-message" class="text-[10px] font-bold text-red-500 mt-1.5 hidden"></p>
+  `;
+}
+
+/** Coupon applied state (show code + remove) */
+export function getCartCouponAppliedTemplate(code) {
+  return `
+    <div class="flex items-center justify-between gap-3 bg-green-50 border border-green-200 rounded-xl px-4 py-3">
+      <div class="flex items-center gap-2">
+        <span class="text-[10px] font-black text-green-700 uppercase tracking-widest">Applied</span>
+        <span class="text-sm font-black text-gray-900">${String(code).toUpperCase()}</span>
+      </div>
+      <button type="button" id="cart-coupon-remove" class="text-[10px] font-black text-red-600 uppercase tracking-widest hover:underline border-none bg-transparent cursor-pointer">Remove</button>
     </div>
   `;
 }

@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { navigateTo } from '../router.js';
 
-export function requireAuth({ roles = [], loginPath = '#/login', fallbackPath = '#/' } = {}) {
+export function requireAuth({ roles = [], loginPath = '#/login-consumer', fallbackPath = '#/' } = {}) {
   if (!api.isLoggedIn()) {
     navigateTo(loginPath);
     return null;

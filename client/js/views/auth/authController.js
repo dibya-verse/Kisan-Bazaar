@@ -125,7 +125,8 @@ function bindLoginFlow(container) {
       showToast('OTP sent to ' + currentEmail);
       authOtpInputs[0]?.focus();
     } catch (e) {
-      showToast(e.message, 'error');
+      showToast(e.message || 'Failed to send OTP', 'error');
+    } finally {
       btnSendLoginOtp.disabled = false;
     }
   });
@@ -163,9 +164,13 @@ function bindLoginFlow(container) {
         response = await api.auth.login({ email: currentEmail, password });
       }
 
-      const { data } = response;
+      const data = response?.data || response;
+      if (!data?.token || !data?.user) {
+        throw new Error('Invalid login response');
+      }
       api.setToken(data.token);
       api.setStoredUser(data.user);
+      window.dispatchEvent(new CustomEvent('kb-auth-changed'));
 
       const role = data.user?.role;
       let target = '#/browse';

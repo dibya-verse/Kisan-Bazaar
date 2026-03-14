@@ -1,7 +1,6 @@
 import { api } from '../../api.js';
 import { icons } from '../../utils/icons.js';
 import { showToast } from '../../modal.js';
-import { debounce } from '../../utils/debounce.js';
 import { getWishlist, toggleWishlist } from '../../utils/wishlist.js';
 import { createProductCard } from '../../components/ProductCard.js';
 import { addGuestItem, getGuestCartSummary } from '../../utils/guestCart.js';
@@ -213,16 +212,6 @@ export function initBrowseController(container, ctx) {
   
   renderLayout(container);
   renderCategoryNav(container);
-
-  const globalSearchInput = document.getElementById('global-search-input');
-  if (globalSearchInput) {
-    globalSearchInput.value = state.searchQuery;
-    globalSearchInput.oninput = debounce((e) => {
-      state.searchQuery = e.target.value;
-      state.page = 1;
-      loadProducts(container);
-    }, 300);
-  }
 
   const sortSelect = container.querySelector('#sort-select');
   if (sortSelect) {

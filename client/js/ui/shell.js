@@ -133,6 +133,22 @@ export function renderNav(container, options = {}) {
     </nav>
   `;
 
+  const globalSearchInput = container.querySelector('#global-search-input');
+  if (globalSearchInput) {
+    const path = options.path || '';
+    const params = options.params || new URLSearchParams();
+    if (path === '/browse' && params.get('q')) {
+      globalSearchInput.value = params.get('q');
+    }
+    globalSearchInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const value = globalSearchInput.value.trim();
+      const q = value ? '?q=' + encodeURIComponent(value) : '';
+      navigateTo('#/browse' + q);
+    });
+  }
+
   const logout = () => {
     api.logout();
     navigateTo('#/login-consumer');

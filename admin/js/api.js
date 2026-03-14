@@ -97,7 +97,10 @@ api.auth = {
 
 api.categories = {
   list: () => api.get(EP.CATEGORIES.BASE),
-  get: (id) => api.get(`${EP.CATEGORIES.BASE}/${id}`),
+  get: (id) => api.get(EP.CATEGORIES.BY_ID(id)),
+  create: (body) => api.post(EP.CATEGORIES.BASE, body),
+  update: (id, body) => api.patch(EP.CATEGORIES.BY_ID(id), body),
+  delete: (id) => api.delete(EP.CATEGORIES.BY_ID(id)),
 };
 
 api.upload = {

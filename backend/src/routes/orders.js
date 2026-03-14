@@ -195,7 +195,7 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
       return sum + mrp * item.quantity;
     }, 0);
 
-    const order = await prisma.$transaction(async (tx) => {
+    let order = await prisma.$transaction(async (tx) => {
       for (const i of cart.items) {
         const product = await tx.product.findUnique({ where: { id: i.productId }, include: { variants: true } });
         if (!product || !product.isActive) {
@@ -269,6 +269,39 @@ router.post('/', authMiddleware, requireRole('consumer'), asyncHandler(async (re
       }
       return o;
     });
+
+    // Auto-assign to an available delivery agent (delivery orders only)
+    if (orderType === 'delivery') {
+      const deliveryPartners = await prisma.user.findMany({
+        where: { role: 'delivery', isVerified: true },
+        select: { id: true },
+      });
+      const assignmentCounts = await Promise.all(
+        deliveryPartners.map((u) =>
+          prisma.orderAssignment.count({ where: { deliveryPartnerId: u.id, status: { in: ['assigned', 'accepted', 'picked_up', 'out_for_delivery'] } } })
+        )
+      );
+      const withCounts = deliveryPartners.map((u, i) => ({ id: u.id, count: assignmentCounts[i] }));
+      withCounts.sort((a, b) => a.count - b.count);
+      const chosen = withCounts[0];
+      if (chosen) {
+        await prisma.orderAssignment.upsert({
+          where: { orderId: order.id },
+          create: { orderId: order.id, deliveryPartnerId: chosen.id, status: 'assigned' },
+          update: { deliveryPartnerId: chosen.id, status: 'assigned' },
+        });
+        const orderWithAssignment = await prisma.order.findUnique({
+          where: { id: order.id },
+          include: {
+            items: { include: { product: { include: { category: true } }, variant: true } },
+            appliedCoupon: true,
+            deliverySlot: true,
+            assignment: { include: { deliveryPartner: { select: { id: true, firstName: true, lastName: true, phone: true } } } },
+          },
+        });
+        order = orderWithAssignment;
+      }
+    }
 
     // Audit Log
     await logAction({
